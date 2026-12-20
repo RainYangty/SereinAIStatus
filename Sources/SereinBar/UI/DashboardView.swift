@@ -151,12 +151,11 @@ public struct DashboardView: View {
             ) {
                 HStack(spacing: 9) {
                     ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(colorScheme == .light ? 0.88 : 0.14))
+                        AgentIconWell()
                             .overlay { Circle().strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.5) }
                         Image(systemName: "sparkles")
                             .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(Color.primary.opacity(0.72))
+                            .foregroundStyle(Color(hex: "#1F2937").opacity(0.82))
                     }
                     .frame(width: 38, height: 38)
 
@@ -529,6 +528,25 @@ private struct ConsoleSubtitle: View {
     }
 }
 
+private struct AgentIconWell: View {
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(hex: "#FBFCFF").opacity(0.95))
+            Circle()
+                .fill(AngularGradient(colors: [
+                    Color(hex: "#BAE6FD"), Color(hex: "#E9D5FF"),
+                    Color(hex: "#FBCFE8"), Color(hex: "#FEF3C7"),
+                    Color(hex: "#A7F3D0"), Color(hex: "#BAE6FD")
+                ], center: .center))
+                .opacity(0.33)
+            Circle().fill(RadialGradient(
+                colors: [Color.white.opacity(0.85), .clear],
+                center: .topLeading, startRadius: 0, endRadius: 28
+            ))
+        }
+    }
+}
+
 // MARK: - AgentGlassCapsule
 
 @MainActor
@@ -551,8 +569,7 @@ struct AgentGlassCapsule: View {
                 contentPadding: EdgeInsets()
             ) {
                 HStack(spacing: 9) {
-                    Circle()
-                        .fill(Color.white.opacity(colorScheme == .light ? 0.88 : 0.16))
+                    AgentIconWell()
                         .overlay { AgentBrandIcon(kind: item.kind, size: expanded ? 22 : 19) }
                         .overlay { AgentStatusRing(state: item.state) }
                         .matchedGeometryEffect(id: "icon-\(item.id)", in: morphNS)
