@@ -6,7 +6,11 @@
 
 A native Swift/SwiftUI macOS 14+ menu bar app that visualizes local AI coding agents in real time:
 a DuoBar-style **menu bar ring** plus a floating **Liquid Glass capsule console**.
-It supports Claude Code, Codex, Antigravity, OpenCode, VS Code, DeepSeek Harness, Rex and Magpie.
+SereinBar recognizes **30 AI Agent categories** with dedicated brand icons — including Claude Code,
+Codex, Antigravity, OpenCode, Gemini CLI, Cursor, Windsurf, GitHub Copilot CLI, Cline, Qwen Code,
+Droid, Zed, DeepSeek Harness, Kimi Code, MiniMax Code, Devin, Goose, Pi, Crush, OpenClaw, Grok,
+Mistral Vibe, JetBrains Air, Qoder, CodeBuddy, Hermes Agent, VS Code, Rex and Magpie — and bundles a
+**built-in one-click Hook / Plugin auto-importer** for 11 hook/plugin-capable targets.
 
 SereinBar is **pure Hook-driven**: agents report their own lifecycle events
 (`running`, `tool_calling`, `delegating`, `waitingApproval`, `idle`, `error`) to a
@@ -21,35 +25,93 @@ no third-party dependencies — only Foundation, AppKit, SwiftUI, Network and Us
 
 ![SereinBar Floating Liquid Glass Console](docs/images/console-preview.png)
 
-## Don't know how to set it up? Let your AI do it!
+## Built-in one-click Hook / Plugin import (recommended)
 
-Copy this prompt into an agent that can run commands on your Mac, such as Antigravity, Codex, Claude Code or DeepSeek.
+`SereinBar.app` bundles the `serein-bar` plugin and `report_status.py` inside the app bundle
+(`Contents/Resources/serein-bar/`), so **no manual copying, cloning or script installation is
+required**.
+
+1. Open **SereinBar → Settings** (the gear button in the console's bottom action bar).
+2. Find the **Hook / 插件导入 (Hook / Plugin Import)** card. SereinBar automatically detects which
+   supported agents are installed on your Mac (config folder, CLI on `PATH`, or macOS app in
+   `/Applications`) and lists **only the locally detected options**.
+3. Click **导入 (Import)** / **更新 (Update)** for a single agent, or **全部导入 (Import All)** to
+   configure every detected agent at once.
+
+Every import is safe and reversible:
+
+- **Merges instead of overwriting** — existing user settings and other tools' hooks (such as Rex)
+  are preserved; SereinBar only manages entries that point at
+  `~/.config/serein-bar/report_status.py` (or its own generated plugin files).
+- **Idempotent, zero duplicates** — re-running **更新 (Update)** replaces only SereinBar's own
+  hook entry in place, so the same event is never registered twice.
+- **One-click removal** — installed targets show a `×` button that removes just the
+  SereinBar-managed hooks, plugin files and scripts.
+- **Manual snippets still available** — expand *手动复制 / 测试命令* for copy-ready Claude Code /
+  Codex snippets and test `curl` commands.
+
+### 11 auto-importable Hook / Plugin targets
+
+| # | Agent | Target path | Notes |
+|---|---|---|---|
+| 1 | **Antigravity** | `~/.gemini/config/plugins/serein-bar/` | Installs the full plugin (`plugin.json`, `hooks.json`, `assets/logo.svg`, `scripts/report_status.py`) |
+| 2 | **Claude Code** | `~/.claude/settings.json` | Merges the full Claude Code lifecycle hook set |
+| 3 | **Codex** | `~/.codex/hooks.json` | Newly added hooks need a one-time trust prompt on Codex 0.177+ (see below) |
+| 4 | **OpenCode** | `~/.config/opencode/plugins/serein-bar.js` | Zero-dependency native ESM plugin — no reporter script needed |
+| 5 | **Gemini CLI** | `~/.gemini/settings.json` | `SessionStart`, `BeforeAgent`, `BeforeTool`, `AfterTool`, `Notification`, `AfterAgent`, `SessionEnd` |
+| 6 | **Cursor** | `~/.cursor/hooks.json` | `beforeSubmitPrompt`, `preToolUse`, `postToolUse`, `stop` |
+| 7 | **Windsurf** | `~/.codeium/windsurf/hooks.json` | `pre_user_prompt`, `pre_run_command` / `post_run_command`, `pre_write_code` / `post_write_code`, `post_cascade_response` |
+| 8 | **GitHub Copilot CLI** | `~/.copilot/hooks/serein-bar.json` | Supports `userPromptSubmitted`, `preToolUse`, `postToolUse`, `agentStop`, `subagentStop`, `errorOccurred`, `sessionEnd` |
+| 9 | **Cline** | `~/Documents/Cline/Hooks/` | Writes executable `TaskStart`, `PreToolUse`, `PostToolUse`, `TaskComplete` hook scripts; never overwrites user-authored scripts |
+| 10 | **Qwen Code** | `~/.qwen/settings.json` | Claude-style lifecycle hook set |
+| 11 | **Droid** | `~/.factory/settings.json` | Claude-style lifecycle hook set |
+
+For hook-based targets SereinBar also installs the shared reporter to
+`~/.config/serein-bar/report_status.py` (mode `755`); OpenCode uses its self-contained ESM plugin
+instead. Codex CLI `0.177+` keeps hooks in `~/.codex/hooks.json` and requires a one-time trust
+approval — run interactive `codex` once and accept the prompt.
+
+Beyond these 11 import targets, SereinBar recognizes **30 AI Agent categories** with dedicated
+brand icons for the ring, console and hook server — including Zed, DeepSeek Harness, Kimi Code,
+MiniMax Code, Devin, Goose, Pi, Crush, OpenClaw, Grok, Mistral Vibe, JetBrains Air, Qoder,
+CodeBuddy, Hermes Agent, VS Code, Rex, Magpie and more.
+
+## Don't know how to set it up? Let your AI do it (optional)
+
+Most people do not need this: once SereinBar is running, just open **Settings → Hook / 插件导入**
+and click **全部导入 (Import All)**. For a headless Mac, a custom setup, or an agent the importer
+does not cover, copy this prompt into an agent that can run commands on your Mac, such as
+Antigravity, Codex, Claude Code or DeepSeek.
 
 ```text
-Install and launch SereinBar on my Mac and configure my installed AI tools.
+Install and launch SereinBar on my Mac and configure my installed AI agents.
 
-1. Run git clone --recursive https://github.com/RainYangty/SereinBar.git
-   or run git submodule update --init --recursive in an existing checkout.
-   From the repo root, run ./Scripts/build_app.sh --open to build and launch
-   SereinBar.app. On Apple silicon you can also download
-   SereinBar-macos-arm64.zip and SHA256SUMS.txt from GitHub Releases,
-   verify the checksum, unzip and launch. Still fetch the matching plugin submodule.
-2. Read Plugins/serein-bar/README.md. Create ~/.config/serein-bar/
-   and install Plugins/serein-bar/scripts/report_status.py as
-   ~/.config/serein-bar/report_status.py with mode 755.
-3. Back up files before editing. Merge the Antigravity plugin and hooks.json
-   into ~/.gemini/config/plugins/serein-bar/. Use the plugin examples
-   to merge Codex hooks into ~/.codex/hooks.json and Claude Code hooks into
-   ~/.claude/settings.json. Preserve existing hooks and settings, avoid duplicates
+1. Download SereinBar-macos-arm64.zip and SHA256SUMS.txt from GitHub Releases,
+   verify the checksum, unzip and launch SereinBar.app. To build from source
+   instead, run git clone --recursive https://github.com/RainYangty/SereinBar.git
+   and ./Scripts/build_app.sh --open from the repo root. The app bundle already
+   ships the serein-bar plugin and report_status.py, so no plugin clone is needed.
+2. Prefer the built-in importer: open SereinBar → Settings → Hook / 插件导入
+   (Hook / Plugin Import). It lists only the supported agents detected locally;
+   click 全部导入 (Import All), or 导入 / 更新 (Import / Update) per agent.
+3. Only if an agent is not detected or you need a headless/custom setup:
+   read Plugins/serein-bar/README.md, install
+   Plugins/serein-bar/scripts/report_status.py as
+   ~/.config/serein-bar/report_status.py with mode 755, then merge that agent's
+   hooks config (e.g. ~/.claude/settings.json, ~/.codex/hooks.json,
+   ~/.gemini/config/plugins/serein-bar/). Back up files before editing,
+   preserve existing settings and other tools' hooks, avoid duplicates
    and ask me about conflicts.
 4. Remind me to run codex interactively once to review and trust the new hooks.
 5. Check http://127.0.0.1:47321/health for ok=true and service=SereinBar.
    Report the result, files changed and any steps I still need to take.
 ```
 
-## Clone
+## Clone (only for source builds)
 
-The agent reporter lives in the `Plugins/serein-bar` submodule:
+Release downloads of `SereinBar.app` already include the bundled plugin — you do not need to clone
+anything to use the one-click importer. For source builds, the agent reporter lives in the
+`Plugins/serein-bar` submodule:
 
 ```bash
 git clone --recursive https://github.com/RainYangty/SereinBar.git
@@ -70,7 +132,8 @@ swift test                                     # unit tests
 ```
 
 `build_app.sh` runs `swift build -c release`, assembles `build/SereinBar.app`
-(`LSUIElement = true`, bundle id `com.serein.bar`), ad-hoc signs it and
+(`LSUIElement = true`, bundle id `com.serein.bar`), bundles the runtime
+`serein-bar` plugin into `Contents/Resources/serein-bar/`, ad-hoc signs it and
 optionally opens it. `CFBundleShortVersionString` comes from `--version` (or the
 `SEREIN_VERSION` environment variable), falling back to the latest git tag, or
 `0.1.0` when there is none. The app lives only in the menu bar; quit it from the
@@ -111,40 +174,43 @@ Sources/SereinBar/
 │   ├── AppState.swift          @MainActor ObservableObject: refresh loop, hook wiring, merge, notifications
 │   └── SereinBarApp.swift @main NSApplication (.accessory) + AppDelegate
 ├── Models/
-│   ├── AgentModels.swift       AgentKind, AgentRunState, AgentStatusItem, HookEventPayload, DashboardSnapshot, quotas
+│   ├── AgentModels.swift       AgentKind (30 agent categories + aliases), AgentRunState, AgentStatusItem, HookEventPayload, DashboardSnapshot, quotas
 │   ├── ActiveSlotAllocator.swift, CompletionFlashTracker.swift, LivelyStatusCopy.swift
 ├── Protocols/
 │   └── CollectorProtocols.swift  collector / server / merger protocols + snapshot DTOs
 ├── Collectors/
 │   ├── HookServer.swift        loopback HTTP server (default 127.0.0.1:47321) for agent hooks
 │   ├── StatusMerger.swift      merges hook events and gateway metadata into a DashboardSnapshot
-│   ├── HookInstaller.swift     copy-ready Claude Code / Codex hook snippets + curl test
+│   ├── HookInstaller.swift     built-in local agent detection + one-click Hook / plugin auto-importer
+│   │                           (11 targets: install / update / remove) + copy-ready snippets
 │   ├── MagpieCollector.swift   metadata-only Magpie status (online, today's tokens, quota warning)
 │   └── ProcessProbe.swift      legacy process detection, unused in live mode (tests only)
 ├── UI/
 │   ├── MenuBarController.swift   NSStatusItem live ring, popover console, right-click menu
-│   ├── DashboardView.swift       agent console + settings/hooks/update views
+│   ├── DashboardView.swift       agent console + settings/hook-import/update views
 │   └── VisualEffects.swift       glass effects, brand icons, formatters
 └── Updates/
     └── ReleaseUpdater.swift      GitHub Releases updater: semantic versions, SHA-256 + code signature checks
 Tests/SereinBarTests/       unit tests for hooks, merger, installer, updater, UI helpers
-Scripts/build_app.sh             release build + ad-hoc signed .app bundle
-Plugins/serein-bar/        hook reporter submodule (Antigravity / Codex / Claude Code / dsh)
+Scripts/build_app.sh             release build + ad-hoc signed .app bundle (bundles serein-bar into Resources)
+Plugins/serein-bar/        hook reporter submodule, packaged into SereinBar.app for one-click import
 ```
 
 1. `HookServer` retains active hooks for 600 s, errors for 60 s and idle/completed events for 15 s. `Stop` replaces the active record immediately.
 2. `StatusMerger` hides children and shows their parent as delegating until all children finish. Approval takes priority. A parent session ID keeps the same slot across hook expiry or concurrent sessions.
 3. Refresh runs every second and immediately after a hook. Live mode reads only hook events plus metadata-only Magpie status.
 4. `AppState` publishes the `DashboardSnapshot`; the ring and console update reactively, and transitions into `waitingApproval` / `error` post a UserNotification when running from a `.app` bundle.
+5. `HookInstaller` detects locally installed agents (config folder, CLI on `PATH`, `/Applications`) and merges, updates or removes SereinBar-managed hooks for the 11 supported targets, reading the bundled plugin from `Contents/Resources/serein-bar/`.
 
 `AppState` takes its collaborators through its initializer so tests can inject mocks.
 `notificationsEnabled` and ring sector colors persist in `UserDefaults.standard`.
 
-## Install the hook reporter
+## Manual installation (optional / headless)
 
-The reporter is the `Plugins/serein-bar` submodule — see
-[`Plugins/serein-bar/README.md`](Plugins/serein-bar/README.md) for
-per-agent instructions. In short:
+Normal installs should use the built-in importer above — it covers all 11 targets and keeps
+SereinBar's entries in sync. The steps below remain for standalone, headless or custom setups, or
+for agents the importer does not detect. The reporter is the `Plugins/serein-bar` submodule — see
+[`Plugins/serein-bar/README.md`](Plugins/serein-bar/README.md) for per-agent details. In short:
 
 ```sh
 mkdir -p ~/.config/serein-bar
@@ -154,6 +220,7 @@ install -m 755 Plugins/serein-bar/scripts/report_status.py ~/.config/serein-bar/
 - **Antigravity**: copy the submodule to `~/.gemini/config/plugins/serein-bar`; its `hooks.json` runs the bundled script automatically.
 - **Codex**: merge the Codex snippet into `~/.codex/hooks.json`, then approve the hooks once (see below).
 - **Claude Code**: merge the Claude Code snippet into `~/.claude/settings.json`.
+- **Gemini CLI / Cursor / Windsurf / GitHub Copilot CLI / Cline / Qwen Code / Droid**: merge the equivalent hooks into the target path listed above (or let the built-in importer do it); **OpenCode** only needs `~/.config/opencode/plugins/serein-bar.js`.
 - **DeepSeek (`dsh`)**: register the same command with `--agent deepseekHarness` in your `dsh` hook config.
 
 ### Codex hook trust
@@ -177,8 +244,9 @@ cancelled immediately on `PostToolUse` / `Stop`, reporting `waitingApproval`
 over HTTP. The macOS `SereinBar` app therefore remains a 100% pure Hook
 receiver.
 
-The app's Settings view can copy the exact Claude Code and Codex snippets, plus
-test `curl` commands. For any other agent, invoke the script with
+The app's **Settings → Hook / 插件导入** card can import all 11 targets in one click, and also
+exposes copy-ready Claude Code / Codex snippets plus test `curl` commands under
+*手动复制 / 测试命令*. For any other agent, invoke the script with
 `--agent NAME --event EVENT [--session-id ID]`.
 
 ### Hook server API
@@ -195,11 +263,16 @@ curl -s -X POST http://127.0.0.1:47321/event \
 ```
 
 Payload: `agent` (aliases: `claude`/`cc`, `codex`, `antigravity`/`agy`, `opencode`/`oc`,
-`vscode`/`code`, `deepseek`/`dsh`, `rex`, `magpie`), `state` (`waitingApproval`,
-`toolCalling`, `running`, `error`, `idle`; hook variants such as `permission_prompt`,
-`preToolUse`, `start`, `stop` are mapped automatically), optional `projectPath`,
-`toolName`, `detail`, `sessionId`, `timestamp`, and delegation tags `parentAgent` /
-`parentSessionId`. Unknown routes return 404; malformed payloads return 400.
+`vscode`/`code`, `deepseek`/`dsh`, `gemini`/`geminicli`, `cursor`/`cursor-agent`,
+`windsurf`, `copilot`/`githubcopilot`, `cline`, `qwen`/`qwencode`, `droid`/`factory`,
+`zed`, `kimi`/`kimicode`, `minimax`/`minimaxcode`, `devin`, `goose`, `pi`, `crush`,
+`openclaw`, `grok`, `mistral`/`vibe`, `jetbrains`/`air`, `qoder`, `codebuddy`,
+`hermes`, `rex`, `magpie`), `state` (`waitingApproval`, `delegating`, `toolCalling`,
+`running`, `error`, `idle`; hook variants such as `permission_prompt`, `preToolUse`,
+`agentStop`, `errorOccurred`, `sessionEnd`, `start`, `stop` are mapped automatically),
+optional `projectPath`, `toolName`, `detail`, `sessionId`, `timestamp`, and delegation
+tags `parentAgent` / `parentSessionId`. Unknown routes return 404; malformed payloads
+return 400.
 
 ### Parent-tag delegation
 
