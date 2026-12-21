@@ -1557,10 +1557,16 @@ extension CollectorTests {
 
     func testDefaultRingSectorColors() {
         let expected: [AgentKind: String] = [
-            .codex: "#22C55E", .antigravity: "#A855F7", .claudeCode: "#F97316", .deepseekHarness: "#3B82F6"
+            .codex: "#22C55E", .antigravity: "#A855F7", .claudeCode: "#F97316", .deepseekHarness: "#3B82F6",
+            .geminiCLI: "#4285F4", .cursor: "#38BDF8", .windsurf: "#06B6D4", .zed: "#3B82F6",
+            .copilot: "#8B5CF6", .cline: "#10B981", .kimiCode: "#0EA5E9", .qwenCode: "#6366F1",
+            .minimaxCode: "#EC4899", .devin: "#22D3EE", .droid: "#F97316", .goose: "#14B8A6",
+            .pi: "#8B5CF6", .crush: "#F43F5E", .openClaw: "#EF4444", .grok: "#94A3B8",
+            .mistralVibe: "#F59E0B", .jetbrains: "#EC4899", .qoder: "#3B82F6",
+            .codeBuddy: "#10B981", .hermes: "#F59E0B"
         ]
         for kind in AgentKind.allCases {
-            XCTAssertEqual(kind.defaultRingSectorHex, expected[kind] ?? "#9CA3AF")
+            XCTAssertEqual(kind.defaultRingSectorHex, expected[kind] ?? "#9CA3AF", kind.rawValue)
         }
     }
 }

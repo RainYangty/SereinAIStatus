@@ -52,6 +52,20 @@ public final class AppState: ObservableObject {
     @Published public private(set) var updatePhase: UpdatePhase = .idle
     public var currentAppVersion: String { updater.currentVersionString }
 
+    // MARK: Hook / plugin auto-import
+
+    @Published public private(set) var hookStatuses: [HookTarget: HookTargetStatus] = [:]
+    @Published public private(set) var hookActionMessage: String?
+    @Published public private(set) var hookActionIsError: Bool = false
+    public let hookHomeDirectory: URL
+    public let hookApplicationsDirectory: URL
+    public let hookExecutableSearchPaths: [String]
+
+    /// Hook targets whose agents were detected on this Mac, in `HookTarget.allCases` order.
+    public var detectedHookTargets: [HookTarget] {
+        HookTarget.allCases.filter { hookStatuses[$0]?.detected == true }
+    }
+
     @Published public var customSectorColors: [AgentKind: String] {
         didSet {
             let colors = Dictionary(uniqueKeysWithValues: customSectorColors.map { ($0.key.rawValue, $0.value) })
@@ -92,6 +106,7 @@ public final class AppState: ObservableObject {
     private var lastMagpie: MagpieSnapshot = .empty
     private var didAttemptHookStart = false
     private var didRequestNotificationAuthorization = false
+    private var hookMessageClearTask: Task<Void, Never>?
 
     // MARK: Init
 
@@ -101,11 +116,18 @@ public final class AppState: ObservableObject {
         hookServer: any HookServerProtocol = HookServer(port: 47321),
         merger: any StatusMerging = StatusMerger(),
         updater: any ReleaseUpdating = GitHubReleaseUpdater(),
-        enableBackgroundUpdateCheck: Bool = true
+        enableBackgroundUpdateCheck: Bool = true,
+        hookHomeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        hookApplicationsDirectory: URL = HookInstaller.defaultApplicationsDirectory,
+        hookExecutableSearchPaths: [String]? = nil
     ) {
         let defaults = UserDefaults.standard
         self.updater = updater
         self.enableBackgroundUpdateCheck = enableBackgroundUpdateCheck
+        self.hookHomeDirectory = hookHomeDirectory
+        self.hookApplicationsDirectory = hookApplicationsDirectory
+        self.hookExecutableSearchPaths = hookExecutableSearchPaths
+            ?? HookInstaller.defaultExecutableSearchPaths(homeDirectory: hookHomeDirectory)
         self.autoUpdateEnabled = defaults.object(forKey: DefaultsKey.autoUpdateEnabled) as? Bool ?? true
         self.notificationsEnabled = defaults.object(forKey: DefaultsKey.notificationsEnabled) as? Bool ?? true
         let saved = defaults.dictionary(forKey: DefaultsKey.sectorColors) as? [String: String] ?? [:]
@@ -116,6 +138,102 @@ public final class AppState: ObservableObject {
         self.hookServer = hookServer
         self.merger = merger
         self.hookPort = hookServer.port
+        refreshHookStatuses()
+    }
+
+    // MARK: Hook / plugin auto-import
+
+    public func refreshHookStatuses() {
+        hookStatuses = HookInstaller.allStatuses(
+            homeDirectory: hookHomeDirectory,
+            applicationsDirectory: hookApplicationsDirectory,
+            executableSearchPaths: hookExecutableSearchPaths
+        )
+    }
+
+    public func installHook(for target: HookTarget) {
+        do {
+            try HookInstaller.install(
+                target: target,
+                port: hookPort,
+                homeDirectory: hookHomeDirectory
+            )
+            refreshHookStatuses()
+            let message: String
+            switch target {
+            case .antigravity:
+                message = "已导入 Antigravity 插件"
+            case .claudeCode:
+                message = "已导入 Claude Code Hook，请重启会话生效"
+            case .codex:
+                message = "已导入 Codex Hook（首次启动 Codex 时请确认信任）"
+            case .opencode:
+                message = "已导入 OpenCode 插件，请重启 OpenCode 生效"
+            case .geminiCLI:
+                message = "已导入 Gemini CLI Hook，请重启会话生效"
+            case .cursor:
+                message = "已导入 Cursor Hook，请重启 Cursor 生效"
+            case .windsurf:
+                message = "已导入 Windsurf Hook，请重启 Windsurf 生效"
+            case .copilot:
+                message = "已导入 GitHub Copilot CLI Hook"
+            case .cline:
+                message = "已导入 Cline Hook（~/Documents/Cline/Hooks）"
+            case .qwenCode:
+                message = "已导入 Qwen Code Hook"
+            case .droid:
+                message = "已导入 Droid Hook"
+            }
+            setHookActionMessage(message, isError: false)
+        } catch {
+            refreshHookStatuses()
+            setHookActionMessage("导入 \(target.displayName) 失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    public func uninstallHook(for target: HookTarget) {
+        do {
+            try HookInstaller.uninstall(target: target, homeDirectory: hookHomeDirectory)
+            refreshHookStatuses()
+            setHookActionMessage("已移除 \(target.displayName) Hook / 插件", isError: false)
+        } catch {
+            refreshHookStatuses()
+            setHookActionMessage("移除 \(target.displayName) 失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    /// Installs hooks/plugins only for locally detected agents.
+    public func installAllHooks() {
+        let detected = detectedHookTargets
+        guard !detected.isEmpty else {
+            refreshHookStatuses()
+            setHookActionMessage("未检测到可自动导入的本地 Agent", isError: false)
+            return
+        }
+        do {
+            try HookInstaller.installAll(
+                port: hookPort,
+                homeDirectory: hookHomeDirectory,
+                applicationsDirectory: hookApplicationsDirectory,
+                executableSearchPaths: hookExecutableSearchPaths
+            )
+            refreshHookStatuses()
+            setHookActionMessage("已一键导入 \(detected.count) 个已检测 Agent 的 Hook / 插件", isError: false)
+        } catch {
+            refreshHookStatuses()
+            setHookActionMessage("全部导入失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func setHookActionMessage(_ message: String, isError: Bool) {
+        hookMessageClearTask?.cancel()
+        hookActionIsError = isError
+        hookActionMessage = message
+        hookMessageClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.hookActionMessage = nil
+        }
     }
 
     // MARK: Monitoring lifecycle

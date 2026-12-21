@@ -479,6 +479,90 @@ public struct AgentBrandIcon: View {
             drawMagpie(in: &context, pt: pt, unit: unit)
         case .other:
             drawOther(in: &context, pt: pt, unit: unit)
+        case .geminiCLI:
+            drawTemplate(Self.geminiCLI, with: shading(
+                [Color(hex: "#8AB4F8"), Color(hex: "#4285F4"), Color(hex: "#9B72CB")],
+                from: pt(4, 4), to: pt(20, 20)))
+        case .cursor:
+            drawTemplate(Self.cursor, with: shading(
+                [Color(hex: "#52525B"), Color(hex: "#27272A"), Color(hex: "#111827")],
+                from: pt(5, 4), to: pt(20, 21)))
+        case .windsurf:
+            drawTemplate(Self.windsurf, with: shading(
+                [Color(hex: "#67E8F9"), Color(hex: "#06B6D4"), Color(hex: "#0E7490")],
+                from: pt(3, 5), to: pt(21, 20)))
+        case .zed:
+            drawTemplate(Self.zed, with: shading(
+                [Color(hex: "#3B82F6"), Color(hex: "#084CCF")],
+                from: pt(4, 3), to: pt(20, 21)))
+        case .copilot:
+            drawTemplate(Self.copilot, with: shading(
+                [Color(hex: "#A78BFA"), Color(hex: "#8B5CF6"), Color(hex: "#6E40C9")],
+                from: pt(3, 6), to: pt(21, 20)))
+        case .cline:
+            drawTemplate(Self.cline, with: shading(
+                [Color(hex: "#34D399"), Color(hex: "#10B981")],
+                from: pt(4, 4), to: pt(20, 20)))
+        case .kimiCode:
+            drawTemplate(Self.kimiCode, with: shading(
+                [Color(hex: "#7DD3FC"), Color(hex: "#0EA5E9")],
+                from: pt(3, 3), to: pt(21, 21)))
+        case .qwenCode:
+            drawTemplate(Self.qwenCode, with: shading(
+                [Color(hex: "#818CF8"), Color(hex: "#6366F1")],
+                from: pt(4, 3), to: pt(20, 21)))
+        case .minimaxCode:
+            drawTemplate(Self.minimaxCode, with: shading(
+                [Color(hex: "#F9A8D4"), Color(hex: "#EC4899")],
+                from: pt(3, 4), to: pt(21, 20)))
+        case .devin:
+            drawTemplate(Self.devin, with: shading(
+                [Color(hex: "#67E8F9"), Color(hex: "#22D3EE"), Color(hex: "#0891B2")],
+                from: pt(4, 3), to: pt(21, 21)))
+        case .droid:
+            drawTemplate(Self.droid, with: shading(
+                [Color(hex: "#FDBA74"), Color(hex: "#F97316")],
+                from: pt(3, 3), to: pt(21, 21)))
+        case .goose:
+            drawTemplate(Self.goose, with: shading(
+                [Color(hex: "#5EEAD4"), Color(hex: "#14B8A6")],
+                from: pt(4, 5), to: pt(20, 20)))
+        case .pi:
+            drawTemplate(Self.pi, with: shading(
+                [Color(hex: "#C4B5FD"), Color(hex: "#8B5CF6")],
+                from: pt(4, 8), to: pt(20, 18)))
+        case .crush:
+            drawTemplate(Self.crush, with: shading(
+                [Color(hex: "#FDA4AF"), Color(hex: "#F43F5E")],
+                from: pt(12, 4), to: pt(12, 21)))
+        case .openClaw:
+            drawTemplate(Self.openClaw, with: shading(
+                [Color(hex: "#FCA5A5"), Color(hex: "#EF4444")],
+                from: pt(4, 3), to: pt(20, 21)))
+        case .grok:
+            drawTemplate(Self.grok, with: shading(
+                [Color(hex: "#CBD5E1"), Color(hex: "#94A3B8"), Color(hex: "#64748B")],
+                from: pt(3, 3), to: pt(21, 21)))
+        case .mistralVibe:
+            drawTemplate(Self.mistralVibe, with: shading(
+                [Color(hex: "#FCD34D"), Color(hex: "#F59E0B")],
+                from: pt(12, 3), to: pt(12, 21)))
+        case .jetbrains:
+            drawTemplate(Self.jetbrains, with: shading(
+                [Color(hex: "#FF318C"), Color(hex: "#EC4899")],
+                from: pt(3, 3), to: pt(21, 21)))
+        case .qoder:
+            drawTemplate(Self.qoder, with: shading(
+                [Color(hex: "#60A5FA"), Color(hex: "#2563EB")],
+                from: pt(3, 3), to: pt(21, 21)))
+        case .codeBuddy:
+            drawTemplate(Self.codeBuddy, with: shading(
+                [Color(hex: "#6EE7B7"), Color(hex: "#10B981")],
+                from: pt(3, 4), to: pt(21, 20)))
+        case .hermes:
+            drawTemplate(Self.hermes, with: shading(
+                [Color(hex: "#FBBF24"), Color(hex: "#D97706")],
+                from: pt(3, 3), to: pt(21, 21)))
         }
     }
 
@@ -487,6 +571,41 @@ public struct AgentBrandIcon: View {
             return .color(monochromeColor)
         }
         return .linearGradient(Gradient(colors: colors), startPoint: from, endPoint: to)
+    }
+
+    /// Monochrome SVG template backing each brand mark, when one exists.
+    /// Kept crisp for compact contexts (menu bar ring masks and console cards)
+    /// and verified by the brand icon tests.
+    public static func svgTemplate(for kind: AgentKind) -> NSImage? {
+        switch kind {
+        case .claudeCode: return clawd
+        case .codex: return codex
+        case .antigravity: return antigravity
+        case .deepseekHarness: return deepSeek
+        case .opencode: return openCodeTerminal
+        case .vscode, .rex, .magpie, .other: return nil
+        case .geminiCLI: return geminiCLI
+        case .cursor: return cursor
+        case .windsurf: return windsurf
+        case .zed: return zed
+        case .copilot: return copilot
+        case .cline: return cline
+        case .kimiCode: return kimiCode
+        case .qwenCode: return qwenCode
+        case .minimaxCode: return minimaxCode
+        case .devin: return devin
+        case .droid: return droid
+        case .goose: return goose
+        case .pi: return pi
+        case .crush: return crush
+        case .openClaw: return openClaw
+        case .grok: return grok
+        case .mistralVibe: return mistralVibe
+        case .jetbrains: return jetbrains
+        case .qoder: return qoder
+        case .codeBuddy: return codeBuddy
+        case .hermes: return hermes
+        }
     }
 
     static let clawd = template("""
@@ -508,6 +627,140 @@ public struct AgentBrandIcon: View {
         M 7.9 9.5 L 10.1 12.0 L 7.9 14.5
         M 12.1 14.5 L 15.7 14.5
         """, viewBox: "2 2 20 20", strokeWidth: 1.85)
+
+    // MARK: Magpie catalog — brand templates (24x24, monochrome masks)
+
+    /// OpenCode — rounded terminal frame with a `>_` prompt stroke.
+    static let openCodeTerminal = template("""
+        M4.2 3.4H19.8A2.7 2.7 0 0 1 22.5 6.1V17.9A2.7 2.7 0 0 1 19.8 20.6H4.2A2.7 2.7 0 0 1 1.5 17.9V6.1A2.7 2.7 0 0 1 4.2 3.4Z
+        M7.3 8.7L10.6 12L7.3 15.3
+        M13.2 15.3H17
+        """, strokeWidth: 1.85)
+
+    /// Gemini CLI — four point Gemini spark.
+    static let geminiCLI = template("""
+        M12 1.4C12.6 6.6 17.4 11.4 22.6 12C17.4 12.6 12.6 17.4 12 22.6C11.4 17.4 6.6 12.6 1.4 12C6.6 11.4 11.4 6.6 12 1.4Z
+        """)
+
+    /// Cursor — pointer arrow with a notched tail.
+    static let cursor = template("""
+        M4.6 2.2L20.4 11.8C21.1 12.2 20.9 13.2 20.2 13.4L13.2 14.1L9.9 20.7C9.6 21.4 8.6 21.3 8.4 20.6L3.5 3.4C3.3 2.7 3.9 2 4.6 2.2Z
+        """)
+
+    /// Windsurf — twin cresting waves.
+    static let windsurf = template("""
+        M2 9.2C4.6 5.6 7.6 5.6 10.1 9.2C12.6 12.8 15.6 12.8 18.1 9.2C19.6 7 21.1 6.5 22.6 7.6
+        M2 16.2C4.6 12.6 7.6 12.6 10.1 16.2C12.6 19.8 15.6 19.8 18.1 16.2C19.6 14 21.1 13.5 22.6 14.6
+        """, strokeWidth: 2.1)
+
+    /// Zed — ringed `Z` mark.
+    static let zed = template("""
+        M12 2.4A9.6 9.6 0 0 1 12 21.6A9.6 9.6 0 0 1 12 2.4Z
+        M7.8 8.2H16.2L7.8 15.8H16.2
+        """, strokeWidth: 1.9)
+
+    /// GitHub Copilot — goggle visor with twin lenses.
+    static let copilot = template("""
+        M4.2 7.4H9.4C10.9 7.4 12 8.5 12 10C12 8.5 13.1 7.4 14.6 7.4H19.8C21.3 7.4 22.5 8.6 22.5 10.1V13.6C22.5 16.4 20.2 18.7 17.4 18.7H16.1C14.4 18.7 13 17.5 12.6 15.9H11.4C11 17.5 9.6 18.7 7.9 18.7H6.6C3.8 18.7 1.5 16.4 1.5 13.6V10.1C1.5 8.6 2.7 7.4 4.2 7.4Z
+        M5.2 10.4H9.2V14.6H5.2Z M14.8 10.4H18.8V14.6H14.8Z
+        """)
+
+    /// Cline — friendly robot head.
+    static let cline = template("""
+        M6.4 7.2H17.6C19.4 7.2 20.8 8.6 20.8 10.4V16.6C20.8 18.4 19.4 19.8 17.6 19.8H6.4C4.6 19.8 3.2 18.4 3.2 16.6V10.4C3.2 8.6 4.6 7.2 6.4 7.2Z
+        M11.2 3.2H12.8V7.2H11.2Z
+        M8.1 11.6H10.5V14.2H8.1Z M13.5 11.6H15.9V14.2H13.5Z
+        """)
+
+    /// Kimi Code — crescent moon with a spark.
+    static let kimiCode = template("""
+        M12.99 2.05A10 10 0 1 0 20.56 17.18A8.5 8.5 0 1 1 12.99 2.05Z
+        M20.2 2.6L20.8 4.2L22.4 4.8L20.8 5.4L20.2 7L19.6 5.4L18 4.8L19.6 4.2Z
+        """)
+
+    /// Qwen Code — hexagon with a `Q` tail.
+    static let qwenCode = template("""
+        M12 2.5L20.2 7.25V16.75L12 21.5L3.8 16.75V7.25Z
+        M15.8 15.8L20.8 20.8
+        """, strokeWidth: 1.9)
+
+    /// MiniMax Code — equalizer bars.
+    static let minimaxCode = template("""
+        M2.6 10.4H5.2V13.6H2.6Z M7.2 7.2H9.8V16.8H7.2Z M11.8 4.2H14.4V19.8H11.8Z M16.4 8.4H19V15.6H16.4Z M20.6 10.4H22.6V13.6H20.6Z
+        """)
+
+    /// Devin — bold `D` monogram.
+    static let devin = template("""
+        M4.5 3H11.8C16.8 3 20.5 6.75 20.5 12C20.5 17.25 16.8 21 11.8 21H4.5V3Z
+        M8.4 7.2V16.8H11.8C14.75 16.8 16.7 14.8 16.7 12C16.7 9.2 14.75 7.2 11.8 7.2H8.4Z
+        """)
+
+    /// Droid (Factory) — faceted hex crate.
+    static let droid = template("""
+        M12 2L21.4 7.4V16.6L12 22L2.6 16.6V7.4Z
+        M12 7.1L16.6 9.7V14.3L12 16.9L7.4 14.3V9.7Z
+        """)
+
+    /// Goose — long-necked bird silhouette.
+    static let goose = template("""
+        M4.2 16.4C6.2 12.8 9.4 11.2 12.4 11.7C13.7 9.3 15.3 6.8 17.3 5C18.5 3.9 20.2 4.1 20.8 5.4C21.4 6.6 20.5 7.8 19.3 8L18.3 8.2C17.5 9.8 16.7 11.4 15.7 12.6C17.4 13.6 18.7 15.2 19.5 17.2C17.5 18.8 15 19.7 12.2 19.7C9.2 19.7 6.3 18.7 4.3 16.7Z
+        """)
+
+    /// Pi — mathematical `π` glyph.
+    static let pi = template("""
+        M4 8.4H20
+        M9.6 8.4V17.6
+        M15.1 8.4V15.6C15.1 16.8 15.9 17.5 17.2 17.5
+        """, strokeWidth: 2.1)
+
+    /// Crush — heart mark.
+    static let crush = template("""
+        M12 21.2C12 21.2 2.8 15.4 2.8 9.2C2.8 6.1 5.2 3.8 8.2 3.8C10 3.8 11.4 4.8 12 6C12.6 4.8 14 3.8 15.8 3.8C18.8 3.8 21.2 6.1 21.2 9.2C21.2 15.4 12 21.2 12 21.2Z
+        """)
+
+    /// OpenClaw — clawed paw print.
+    static let openClaw = template("""
+        M12 13C15.4 13 18 15.6 18 18.2C18 20 16.5 21.2 14.6 21.2H9.4C7.5 21.2 6 20 6 18.2C6 15.6 8.6 13 12 13Z
+        M5.6 7A2.4 2.4 0 0 1 5.6 11.8A2.4 2.4 0 0 1 5.6 7Z
+        M9.6 2.4A2.5 2.5 0 0 1 9.6 7.4A2.5 2.5 0 0 1 9.6 2.4Z
+        M14.4 2.4A2.5 2.5 0 0 1 14.4 7.4A2.5 2.5 0 0 1 14.4 2.4Z
+        M18.4 7A2.4 2.4 0 0 1 18.4 11.8A2.4 2.4 0 0 1 18.4 7Z
+        """)
+
+    /// Grok — ringed slash mark.
+    static let grok = template("""
+        M12 2.4A9.6 9.6 0 0 1 12 21.6A9.6 9.6 0 0 1 12 2.4Z
+        M7.4 16.6L16.6 7.4
+        """, strokeWidth: 1.9)
+
+    /// Mistral Vibe — flame mark.
+    static let mistralVibe = template("""
+        M12 1.8C12 1.8 18.6 7.4 18.6 13.2C18.6 17 15.6 20.4 12 20.4C8.4 20.4 5.4 17 5.4 13.2C5.4 10.9 6.7 8.8 8.2 7C8.4 8.8 9 9.8 10 10.4C10 6.8 11 3.6 12 1.8Z
+        """)
+
+    /// JetBrains Air — JetBrains square with underscore cutout.
+    static let jetbrains = template("""
+        M3 3H21V21H3Z
+        M6 16.4H12.4V18H6Z
+        """)
+
+    /// Qoder — `Q` ring with tail.
+    static let qoder = template("""
+        M12 2.6A9.4 9.4 0 0 1 12 21.4A9.4 9.4 0 0 1 12 2.6Z
+        M15.4 15.4L21 21
+        """, strokeWidth: 1.9)
+
+    /// CodeBuddy — chat bubble with prompt chevron.
+    static let codeBuddy = template("""
+        M4.6 4.4H19.4A2.2 2.2 0 0 1 21.6 6.6V14.4A2.2 2.2 0 0 1 19.4 16.6H11L7 20V16.6H4.6A2.2 2.2 0 0 1 2.4 14.4V6.6A2.2 2.2 0 0 1 4.6 4.4Z
+        M7 8.4L9.6 10.6L7 12.8
+        M12.4 12.8H16.6
+        """, strokeWidth: 1.7)
+
+    /// Hermes Agent — messenger paper plane.
+    static let hermes = template("""
+        M2.4 11.1L21.6 2.8L14.6 21.2L11 13.6Z
+        """)
 
     private static func template(_ path: String, viewBox: String = "0 0 24 24", strokeWidth: CGFloat? = nil) -> NSImage? {
         let style = strokeWidth.map {

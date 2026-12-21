@@ -72,6 +72,22 @@ if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then
     cp "$ROOT/Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
 fi
 
+# Bundle the runtime serein-bar plugin files so the app can auto-import them
+# from Settings without relying on the source checkout.
+PLUGIN_SRC="$ROOT/Plugins/serein-bar"
+PLUGIN_RES="${RESOURCES_DIR}/serein-bar"
+if [[ ! -f "$PLUGIN_SRC/plugin.json" || ! -f "$PLUGIN_SRC/hooks.json" || \
+      ! -f "$PLUGIN_SRC/assets/logo.svg" || ! -f "$PLUGIN_SRC/scripts/report_status.py" ]]; then
+    echo "error: runtime plugin files missing under ${PLUGIN_SRC}" >&2
+    exit 1
+fi
+mkdir -p "${PLUGIN_RES}/assets" "${PLUGIN_RES}/scripts"
+cp "$PLUGIN_SRC/plugin.json" "${PLUGIN_RES}/plugin.json"
+cp "$PLUGIN_SRC/hooks.json" "${PLUGIN_RES}/hooks.json"
+cp "$PLUGIN_SRC/assets/logo.svg" "${PLUGIN_RES}/assets/logo.svg"
+cp "$PLUGIN_SRC/scripts/report_status.py" "${PLUGIN_RES}/scripts/report_status.py"
+chmod +x "${PLUGIN_RES}/scripts/report_status.py"
+
 cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -18,6 +18,31 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
     case deepseekHarness = "deepseekHarness"
     case rex = "rex"
     case magpie = "magpie"
+
+    // MARK: Magpie catalog — major coding agents
+
+    case geminiCLI = "geminiCLI"
+    case cursor = "cursor"
+    case windsurf = "windsurf"
+    case zed = "zed"
+    case copilot = "copilot"
+    case cline = "cline"
+    case kimiCode = "kimiCode"
+    case qwenCode = "qwenCode"
+    case minimaxCode = "minimaxCode"
+    case devin = "devin"
+    case droid = "droid"
+    case goose = "goose"
+    case pi = "pi"
+    case crush = "crush"
+    case openClaw = "openClaw"
+    case grok = "grok"
+    case mistralVibe = "mistralVibe"
+    case jetbrains = "jetbrains"
+    case qoder = "qoder"
+    case codeBuddy = "codeBuddy"
+    case hermes = "hermes"
+
     case other = "other"
 
     public var displayName: String {
@@ -30,6 +55,27 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .deepseekHarness: return "DeepSeek Harness"
         case .rex: return "Rex"
         case .magpie: return "Magpie"
+        case .geminiCLI: return "Gemini CLI"
+        case .cursor: return "Cursor"
+        case .windsurf: return "Windsurf"
+        case .zed: return "Zed"
+        case .copilot: return "GitHub Copilot"
+        case .cline: return "Cline"
+        case .kimiCode: return "Kimi Code"
+        case .qwenCode: return "Qwen Code"
+        case .minimaxCode: return "MiniMax Code"
+        case .devin: return "Devin"
+        case .droid: return "Droid"
+        case .goose: return "Goose"
+        case .pi: return "Pi"
+        case .crush: return "Crush"
+        case .openClaw: return "OpenClaw"
+        case .grok: return "Grok"
+        case .mistralVibe: return "Mistral Vibe"
+        case .jetbrains: return "JetBrains Air"
+        case .qoder: return "Qoder"
+        case .codeBuddy: return "CodeBuddy"
+        case .hermes: return "Hermes Agent"
         case .other: return "Other"
         }
     }
@@ -45,6 +91,27 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .deepseekHarness: return "wave.3.right"
         case .rex: return "lizard"
         case .magpie: return "bird"
+        case .geminiCLI: return "sparkles"
+        case .cursor: return "cursorarrow.rays"
+        case .windsurf: return "wind"
+        case .zed: return "z.square"
+        case .copilot: return "eyeglasses"
+        case .cline: return "robot"
+        case .kimiCode: return "moon.stars"
+        case .qwenCode: return "wand.and.stars"
+        case .minimaxCode: return "waveform"
+        case .devin: return "person.crop.circle"
+        case .droid: return "gearshape.2"
+        case .goose: return "bird.fill"
+        case .pi: return "pi"
+        case .crush: return "heart.fill"
+        case .openClaw: return "pawprint.fill"
+        case .grok: return "slash.circle"
+        case .mistralVibe: return "flame.fill"
+        case .jetbrains: return "rectangle.stack"
+        case .qoder: return "q.circle"
+        case .codeBuddy: return "person.2.fill"
+        case .hermes: return "paperplane.fill"
         case .other: return "cpu"
         }
     }
@@ -55,6 +122,27 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .antigravity: return "#A855F7"
         case .claudeCode: return "#F97316"
         case .deepseekHarness: return "#3B82F6"
+        case .geminiCLI: return "#4285F4"
+        case .cursor: return "#38BDF8"
+        case .windsurf: return "#06B6D4"
+        case .zed: return "#3B82F6"
+        case .copilot: return "#8B5CF6"
+        case .cline: return "#10B981"
+        case .kimiCode: return "#0EA5E9"
+        case .qwenCode: return "#6366F1"
+        case .minimaxCode: return "#EC4899"
+        case .devin: return "#22D3EE"
+        case .droid: return "#F97316"
+        case .goose: return "#14B8A6"
+        case .pi: return "#8B5CF6"
+        case .crush: return "#F43F5E"
+        case .openClaw: return "#EF4444"
+        case .grok: return "#94A3B8"
+        case .mistralVibe: return "#F59E0B"
+        case .jetbrains: return "#EC4899"
+        case .qoder: return "#3B82F6"
+        case .codeBuddy: return "#10B981"
+        case .hermes: return "#F59E0B"
         default: return "#9CA3AF"
         }
     }
@@ -69,6 +157,27 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .deepseekHarness: return "#4D6BFE"
         case .rex: return "#A855F7"
         case .magpie: return "#F59E0B"
+        case .geminiCLI: return "#4285F4"
+        case .cursor: return "#38BDF8"
+        case .windsurf: return "#06B6D4"
+        case .zed: return "#084CCF"
+        case .copilot: return "#6E40C9"
+        case .cline: return "#10B981"
+        case .kimiCode: return "#0EA5E9"
+        case .qwenCode: return "#6366F1"
+        case .minimaxCode: return "#EC4899"
+        case .devin: return "#22D3EE"
+        case .droid: return "#F97316"
+        case .goose: return "#14B8A6"
+        case .pi: return "#8B5CF6"
+        case .crush: return "#F43F5E"
+        case .openClaw: return "#EF4444"
+        case .grok: return "#64748B"
+        case .mistralVibe: return "#F59E0B"
+        case .jetbrains: return "#FF318C"
+        case .qoder: return "#2563EB"
+        case .codeBuddy: return "#10B981"
+        case .hermes: return "#D97706"
         case .other: return "#8E8E93"
         }
     }
@@ -84,6 +193,27 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .deepseekHarness: return nil
         case .rex: return nil
         case .magpie: return nil
+        case .geminiCLI: return nil
+        case .cursor: return "com.todesktop.230313mzl4w4u92"
+        case .windsurf: return "com.exafunction.windsurf"
+        case .zed: return "dev.zed.Zed"
+        case .copilot: return nil
+        case .cline: return nil
+        case .kimiCode: return nil
+        case .qwenCode: return nil
+        case .minimaxCode: return nil
+        case .devin: return nil
+        case .droid: return nil
+        case .goose: return nil
+        case .pi: return nil
+        case .crush: return nil
+        case .openClaw: return nil
+        case .grok: return nil
+        case .mistralVibe: return nil
+        case .jetbrains: return nil
+        case .qoder: return nil
+        case .codeBuddy: return nil
+        case .hermes: return nil
         case .other: return nil
         }
     }
@@ -99,6 +229,27 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .deepseekHarness: return "DeepSeek Harness"
         case .rex: return "Rex"
         case .magpie: return "Magpie"
+        case .geminiCLI: return nil
+        case .cursor: return "Cursor"
+        case .windsurf: return "Windsurf"
+        case .zed: return "Zed"
+        case .copilot: return nil
+        case .cline: return nil
+        case .kimiCode: return nil
+        case .qwenCode: return nil
+        case .minimaxCode: return nil
+        case .devin: return nil
+        case .droid: return nil
+        case .goose: return nil
+        case .pi: return nil
+        case .crush: return nil
+        case .openClaw: return nil
+        case .grok: return nil
+        case .mistralVibe: return nil
+        case .jetbrains: return nil
+        case .qoder: return "Qoder"
+        case .codeBuddy: return nil
+        case .hermes: return nil
         case .other: return nil
         }
     }
@@ -124,7 +275,7 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
             return .codex
         case "antigravity", "agy":
             return .antigravity
-        case "opencode", "oc":
+        case "opencode", "oc", "vscodeinsiders", "openchamber":
             return .opencode
         case "vscode", "code", "vscodium":
             return .vscode
@@ -134,6 +285,48 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable, Hashable {
             return .rex
         case "magpie":
             return .magpie
+        case "gemini", "geminicli":
+            return .geminiCLI
+        case "cursor", "cursorcli", "cursoragent":
+            return .cursor
+        case "windsurf":
+            return .windsurf
+        case "zed":
+            return .zed
+        case "copilot", "copilotcli", "githubcopilot", "githubcopilotcli":
+            return .copilot
+        case "cline":
+            return .cline
+        case "kimi", "kimicode":
+            return .kimiCode
+        case "qwen", "qwencode":
+            return .qwenCode
+        case "minimax", "minimaxcode":
+            return .minimaxCode
+        case "devin":
+            return .devin
+        case "droid", "factory":
+            return .droid
+        case "goose":
+            return .goose
+        case "pi":
+            return .pi
+        case "crush":
+            return .crush
+        case "openclaw":
+            return .openClaw
+        case "grok", "grokcli":
+            return .grok
+        case "mistral", "mistralvibe", "vibe":
+            return .mistralVibe
+        case "jetbrains", "jetbrainsair", "air":
+            return .jetbrains
+        case "qoder", "qodercn":
+            return .qoder
+        case "codebuddy", "workbuddy":
+            return .codeBuddy
+        case "hermes", "hermesagent":
+            return .hermes
         default:
             return .other
         }

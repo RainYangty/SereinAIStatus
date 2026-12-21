@@ -57,6 +57,7 @@ public struct DashboardView: View {
 
     @State private var mode: ConsoleMode = .agents
     @State private var copiedKey: String?
+    @State private var manualCopyExpanded = false
 
     public init(
         appState: AppState,
@@ -209,47 +210,179 @@ public struct DashboardView: View {
     }
 
     private var hooksQuickCopyCapsule: some View {
-        LiquidGlassCapsule(
+        let detected = appState.detectedHookTargets
+
+        return LiquidGlassCapsule(
             cornerRadius: 28,
             contentPadding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 12)
         ) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text("快速接入 Hooks")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Hook / 插件导入")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.primary)
-                    Spacer(minLength: 0)
-                    Text("127.0.0.1:\(String(appState.hookPort))")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    Text("已检测 \(detected.count)")
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(Color.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.primary.opacity(colorScheme == .light ? 0.08 : 0.12)))
+                        .fixedSize()
+                    Spacer(minLength: 0)
+                    Button {
+                        appState.installAllHooks()
+                    } label: {
+                        Text("全部导入")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.accentColor.opacity(detected.isEmpty ? 0.06 : 0.16)))
+                            .overlay(Capsule().strokeBorder(
+                                Color.accentColor.opacity(detected.isEmpty ? 0.14 : 0.30),
+                                lineWidth: 0.8
+                            ))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(detected.isEmpty)
+                    .opacity(detected.isEmpty ? 0.55 : 1)
+                    .help("一键导入已检测到的本地 Agent Hook / 插件")
                 }
 
-                hookRow(
-                    key: "claude",
-                    kind: .claudeCode,
-                    title: "Claude Code",
-                    snippet: HookInstaller.claudeSnippet(port: appState.hookPort)
-                )
-                hookRow(
-                    key: "codex",
-                    kind: .codex,
-                    title: "Codex",
-                    snippet: HookInstaller.codexSnippet(port: appState.hookPort)
-                )
-                hookRow(
-                    key: "curl",
-                    kind: nil,
-                    title: "Test curl · 等待确认",
-                    snippet: HookInstaller.testCurlCommand(port: appState.hookPort)
-                )
-                hookRow(
-                    key: "curlRunning",
-                    kind: nil,
-                    title: "Test curl · 运行中",
-                    snippet: runningTestCurl
-                )
+                if detected.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.secondary)
+                        Text("未检测到可自动导入的本地 Agent")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    ForEach(detected) { target in
+                        hookTargetRow(target)
+                    }
+                }
+
+                if let message = appState.hookActionMessage {
+                    HStack(spacing: 5) {
+                        Image(systemName: appState.hookActionIsError
+                              ? "exclamationmark.circle.fill"
+                              : "checkmark.circle.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(message)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(appState.hookActionIsError ? Color(hex: "#FF453A") : Color(hex: "#22C55E"))
+                    .transition(.opacity)
+                }
+
+                DisclosureGroup(isExpanded: $manualCopyExpanded) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        hookRow(
+                            key: "claude",
+                            kind: .claudeCode,
+                            title: "Claude Code",
+                            snippet: HookInstaller.claudeSnippet(port: appState.hookPort)
+                        )
+                        hookRow(
+                            key: "codex",
+                            kind: .codex,
+                            title: "Codex",
+                            snippet: HookInstaller.codexSnippet(port: appState.hookPort)
+                        )
+                        hookRow(
+                            key: "curl",
+                            kind: nil,
+                            title: "Test curl · 等待确认",
+                            snippet: HookInstaller.testCurlCommand(port: appState.hookPort)
+                        )
+                        hookRow(
+                            key: "curlRunning",
+                            kind: nil,
+                            title: "Test curl · 运行中",
+                            snippet: runningTestCurl
+                        )
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    Text("手动复制 / 测试命令")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.secondary)
+                }
+                .tint(Color.secondary)
             }
         }
+    }
+
+    private func hookTargetRow(_ target: HookTarget) -> some View {
+        let status = appState.hookStatuses[target]
+        let installed = status?.installed ?? false
+
+        return HStack(spacing: 8) {
+            AgentBrandIcon(kind: target.agentKind, size: 17)
+
+            Text(target.displayName)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(installed ? Color(hex: "#22C55E") : Color.secondary.opacity(0.5))
+                    .frame(width: 5, height: 5)
+                Text(installed ? "已接入" : "未接入")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(installed ? Color(hex: "#22C55E") : Color.secondary)
+                    .fixedSize()
+            }
+            .help(status?.configPath ?? target.displayName)
+
+            Button {
+                appState.installHook(for: target)
+            } label: {
+                Text(installed ? "更新" : "导入")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule().fill(Color.primary.opacity(colorScheme == .light ? 0.10 : 0.14))
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            Color.primary.opacity(colorScheme == .light ? 0.10 : 0.14),
+                            lineWidth: 0.8
+                        )
+                    )
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help(installed ? "更新 \(target.displayName) Hook" : "导入 \(target.displayName) Hook")
+
+            if installed {
+                Button {
+                    appState.uninstallHook(for: target)
+                } label: {
+                    Image(systemName: "xmark.circle")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.secondary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("移除 \(target.displayName) Hook / 插件")
+            }
+        }
+        .padding(.vertical, 3)
     }
 
     private func hookRow(key: String, kind: AgentKind?, title: String, snippet: String) -> some View {
@@ -565,6 +698,9 @@ public struct DashboardView: View {
     private func toggleMode(_ target: ConsoleMode) {
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
             mode = (mode == target) ? .agents : target
+        }
+        if mode == .settings {
+            appState.refreshHookStatuses()
         }
     }
 

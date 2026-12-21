@@ -52,6 +52,7 @@ jobs:
           [[ "$(plutil -extract CFBundleVersion raw build/SereinBar.app/Contents/Info.plist)" == "$RELEASE_BUILD" ]]
           codesign --verify --deep --strict build/SereinBar.app
           cmp Resources/AppIcon.icns build/SereinBar.app/Contents/Resources/AppIcon.icns
+          [[ -f build/SereinBar.app/Contents/Resources/serein-bar/scripts/report_status.py ]]
           ditto -c -k --sequesterRsrc --keepParent build/SereinBar.app SereinBar-macos-arm64.zip
           shasum -a 256 SereinBar-macos-arm64.zip > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
