@@ -59,18 +59,21 @@ git submodule update --init --recursive
 
 ## Build & run
 
-GitHub Actions builds `SereinBar-macos-arm64.zip` on every push to `main` and every `v*` tag. On Apple silicon, download a version from [Releases](https://github.com/RainYangty/SereinBar/releases) or get the [latest main prerelease](https://github.com/RainYangty/SereinBar/releases/tag/latest).
+GitHub Actions (`.github/workflows/ci-release.yml`) is **tag-driven** and no longer builds on every push to `main`: it runs only when a version tag such as `v0.2.0` is pushed, or when the workflow is manually dispatched (`workflow_dispatch`) with a version tag. Each run tests the project, builds `SereinBar-macos-arm64.zip` and `SHA256SUMS.txt`, and publishes a GitHub Release for that tag. On Apple silicon, download a version from [Releases](https://github.com/RainYangty/SereinBar/releases) — or let the [built-in updater](#built-in-auto-update) do it for you.
 
 Requirements: macOS 14+, Xcode command line tools (Swift 5.10+).
 
 ```bash
-./Scripts/build_app.sh --open   # release build + ad-hoc signed build/SereinBar.app
-swift test                      # unit tests
+./Scripts/build_app.sh --open                  # release build + ad-hoc signed build/SereinBar.app
+./Scripts/build_app.sh --version 0.2.0 --open  # stamp a specific version (or SEREIN_VERSION=0.2.0)
+swift test                                     # unit tests
 ```
 
 `build_app.sh` runs `swift build -c release`, assembles `build/SereinBar.app`
 (`LSUIElement = true`, bundle id `com.serein.bar`), ad-hoc signs it and
-optionally opens it. The app lives only in the menu bar; quit it from the
+optionally opens it. `CFBundleShortVersionString` comes from `--version` (or the
+`SEREIN_VERSION` environment variable), falling back to the latest git tag, or
+`0.1.0` when there is none. The app lives only in the menu bar; quit it from the
 right-click status item menu.
 
 For development:
@@ -80,6 +83,25 @@ swift build
 swift run SereinBar        # no .app bundle, notifications disabled
 swift test
 ```
+
+## Built-in auto-update
+
+SereinBar updates itself from [GitHub Releases](https://github.com/RainYangty/SereinBar/releases)
+of `RainYangty/SereinBar`:
+
+- **Background checks** — when the *自动检查更新* toggle in Settings (软件更新) is on
+  (the default), SereinBar quietly checks for a newer stable release about every 6 hours.
+  Drafts, prereleases and `-rc` / `-beta` tags are ignored, and a failed background check
+  never surfaces an error.
+- **Manual check** — the **检查更新** (Check for Updates) button in Settings checks right away
+  and reports either the latest version or the error; the arrow button opens the Releases page.
+  When a newer release is found, the console shows a banner with a one-click install button.
+- **Verified download** — the updater downloads `SereinBar-macos-arm64.zip`, verifies its SHA-256
+  against `SHA256SUMS.txt` from the same release, unpacks it, and checks the code signature
+  (`codesign --verify --deep --strict`) before installing anything.
+- **One-click install & relaunch** — when SereinBar runs from a writable `.app` location it swaps
+  the bundle in place and relaunches itself; otherwise it reveals the verified app in Finder so
+  you can drag it into *Applications*.
 
 ## How it works
 
@@ -99,11 +121,13 @@ Sources/SereinBar/
 │   ├── HookInstaller.swift     copy-ready Claude Code / Codex hook snippets + curl test
 │   ├── MagpieCollector.swift   metadata-only Magpie status (online, today's tokens, quota warning)
 │   └── ProcessProbe.swift      legacy process detection, unused in live mode (tests only)
-└── UI/
-    ├── MenuBarController.swift   NSStatusItem live ring, popover console, right-click menu
-    ├── DashboardView.swift       agent console + settings/hooks views
-    └── VisualEffects.swift       glass effects, brand icons, formatters
-Tests/SereinBarTests/       unit tests for hooks, merger, installer, UI helpers
+├── UI/
+│   ├── MenuBarController.swift   NSStatusItem live ring, popover console, right-click menu
+│   ├── DashboardView.swift       agent console + settings/hooks/update views
+│   └── VisualEffects.swift       glass effects, brand icons, formatters
+└── Updates/
+    └── ReleaseUpdater.swift      GitHub Releases updater: semantic versions, SHA-256 + code signature checks
+Tests/SereinBarTests/       unit tests for hooks, merger, installer, updater, UI helpers
 Scripts/build_app.sh             release build + ad-hoc signed .app bundle
 Plugins/serein-bar/        hook reporter submodule (Antigravity / Codex / Claude Code / dsh)
 ```

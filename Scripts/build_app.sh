@@ -9,7 +9,41 @@ cd "$ROOT"
 
 APP_NAME="SereinBar"
 BUNDLE_ID="com.serein.bar"
-VERSION="0.1.0"
+VERSION="${SEREIN_VERSION:-}"
+OPEN=false
+while (( $# )); do
+    case "$1" in
+        --open|-o) OPEN=true ;;
+        --version)
+            [[ -n "${2:-}" ]] || { echo "Missing version" >&2; exit 1; }
+            VERSION="$2"
+            shift ;;
+        *) echo "Unknown argument: $1" >&2; exit 1 ;;
+    esac
+    shift
+done
+
+version_pattern='^([0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?)(\(([A-Za-z0-9._-]+)\))?$'
+BUILD_NUMBER="${SEREIN_BUILD_NUMBER:-}"
+if [[ -z "$VERSION" ]]; then
+    RAW_TAG="$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
+    if [[ "$RAW_TAG" =~ $version_pattern ]]; then
+        VERSION="${BASH_REMATCH[1]}"
+        [[ -n "$BUILD_NUMBER" ]] || BUILD_NUMBER="${BASH_REMATCH[5]:-$VERSION}"
+    else
+        VERSION="0.1.0"
+        [[ -n "$BUILD_NUMBER" ]] || BUILD_NUMBER="$VERSION"
+    fi
+else
+    VERSION="${VERSION#v}"
+    if [[ "$VERSION" =~ $version_pattern ]]; then
+        VERSION="${BASH_REMATCH[1]}"
+        [[ -n "$BUILD_NUMBER" ]] || BUILD_NUMBER="${BASH_REMATCH[5]:-$VERSION}"
+    else
+        echo "Invalid version: $VERSION" >&2
+        exit 1
+    fi
+fi
 BUILD_DIR="$ROOT/build"
 # File providers can restore FinderInfo in Documents while codesign is running.
 STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/SereinBar.XXXXXXXX")"
@@ -62,7 +96,7 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -96,6 +130,6 @@ echo "Launch with:"
 echo "  open build/${APP_NAME}.app"
 echo ""
 
-if [[ "${1:-}" == "--open" || "${1:-}" == "-o" ]]; then
+if [[ "$OPEN" == true ]]; then
     open "$DEST"
 fi

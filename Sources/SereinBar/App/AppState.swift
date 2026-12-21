@@ -21,6 +21,7 @@ public final class AppState: ObservableObject {
 
     private enum DefaultsKey {
         static let notificationsEnabled = "SereinBar.notificationsEnabled"
+        static let autoUpdateEnabled = "SereinBar.autoUpdateEnabled"
         static let sectorColors = "SereinBar.sectorColors"
     }
 
@@ -45,6 +46,11 @@ public final class AppState: ObservableObject {
     @Published public var hookServerRunning: Bool = false
     @Published public var hookPort: UInt16 = 47321
     @Published public var lastError: String?
+    @Published public var autoUpdateEnabled: Bool {
+        didSet { UserDefaults.standard.set(autoUpdateEnabled, forKey: DefaultsKey.autoUpdateEnabled) }
+    }
+    @Published public private(set) var updatePhase: UpdatePhase = .idle
+    public var currentAppVersion: String { updater.currentVersionString }
 
     @Published public var customSectorColors: [AgentKind: String] {
         didSet {
@@ -74,6 +80,9 @@ public final class AppState: ObservableObject {
     private let magpieCollector: any MagpieCollectorProtocol
     private let hookServer: any HookServerProtocol
     private let merger: any StatusMerging
+    private let updater: any ReleaseUpdating
+    private let enableBackgroundUpdateCheck: Bool
+    private var updateTask: Task<Void, Never>?
 
     // MARK: Private state
 
@@ -90,9 +99,14 @@ public final class AppState: ObservableObject {
     public init(
         magpieCollector: any MagpieCollectorProtocol = MagpieCollector(metadataOnly: true),
         hookServer: any HookServerProtocol = HookServer(port: 47321),
-        merger: any StatusMerging = StatusMerger()
+        merger: any StatusMerging = StatusMerger(),
+        updater: any ReleaseUpdating = GitHubReleaseUpdater(),
+        enableBackgroundUpdateCheck: Bool = true
     ) {
         let defaults = UserDefaults.standard
+        self.updater = updater
+        self.enableBackgroundUpdateCheck = enableBackgroundUpdateCheck
+        self.autoUpdateEnabled = defaults.object(forKey: DefaultsKey.autoUpdateEnabled) as? Bool ?? true
         self.notificationsEnabled = defaults.object(forKey: DefaultsKey.notificationsEnabled) as? Bool ?? true
         let saved = defaults.dictionary(forKey: DefaultsKey.sectorColors) as? [String: String] ?? [:]
         self.customSectorColors = Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in
@@ -110,6 +124,18 @@ public final class AppState: ObservableObject {
     public func startMonitoring() {
         guard monitorTask == nil else { return }
 
+        if enableBackgroundUpdateCheck {
+            updateTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                while !Task.isCancelled, self != nil {
+                    if self?.autoUpdateEnabled == true, self?.updatePhase.isBusy == false {
+                        await self?.performUpdateCheck(manual: false)
+                    }
+                    try? await Task.sleep(for: .seconds(21600))
+                }
+            }
+        }
+
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -125,12 +151,59 @@ public final class AppState: ObservableObject {
     public func stopMonitoring() {
         monitorTask?.cancel()
         monitorTask = nil
+        updateTask?.cancel()
+        updateTask = nil
         Task { [weak self] in
             guard let self else { return }
             await self.hookServer.stop()
             self.hookServerRunning = false
             self.didAttemptHookStart = false
         }
+    }
+
+    public func checkForUpdates(manual: Bool = true) {
+        guard !updatePhase.isBusy else { return }
+        let previous = updatePhase
+        updatePhase = .checking
+        Task { await performUpdateCheck(manual: manual, previous: previous) }
+    }
+
+    private func performUpdateCheck(manual: Bool, previous: UpdatePhase? = nil) async {
+        let prior = previous ?? updatePhase
+        if previous == nil { updatePhase = .checking }
+        do {
+            let release = try await updater.checkLatestRelease()
+            try Task.checkCancellation()
+            updatePhase = release.map(UpdatePhase.available) ??
+                .upToDate(currentVersion: currentAppVersion, checkedAt: Date())
+        } catch {
+            updatePhase = manual ? .failed(error.localizedDescription) : prior
+        }
+    }
+
+    public func installAvailableUpdate() {
+        guard case .available(let release) = updatePhase else { return }
+        updatePhase = .downloading(release)
+        Task {
+            do {
+                let outcome = try await updater.downloadAndInstall(release) { [weak self] phase in
+                    self?.updatePhase = phase
+                }
+                switch outcome {
+                case .relaunching:
+                    updatePhase = .readyToRelaunch(release)
+                    NSApp.terminate(nil)
+                case .revealedInFinder:
+                    updatePhase = .manualInstallRequired(release, message: "请在访达中将 SereinBar 拖入“应用程序”")
+                }
+            } catch {
+                updatePhase = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    public func openReleasesPage() {
+        NSWorkspace.shared.open(updater.releasesPageURL)
     }
 
     /// Triggers an immediate collection cycle without waiting for the timer.

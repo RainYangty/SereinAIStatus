@@ -80,6 +80,7 @@ public struct DashboardView: View {
 
             switch mode {
             case .agents:
+                updateBanner
                 agentsStack
             case .settings:
                 settingsStack
@@ -319,6 +320,99 @@ public struct DashboardView: View {
         }
     }
 
+    @ViewBuilder
+    private var updateBanner: some View {
+        switch appState.updatePhase {
+        case .available(let release), .downloading(let release), .verifying(let release), .installing(let release):
+            LiquidGlassCapsule(height: 48, contentPadding: EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 10)) {
+                HStack {
+                    Image(systemName: "arrow.down.circle")
+                    Text("发现新版本 \(release.tagName)").lineLimit(1)
+                    Spacer(minLength: 0)
+                    updateButton(compact: true)
+                }
+                .font(.system(size: 13, weight: .semibold))
+            }
+        default: EmptyView()
+        }
+    }
+
+    private var updateStatus: String {
+        switch appState.updatePhase {
+        case .idle: "尚未检查更新"
+        case .checking: "正在检查…"
+        case .upToDate(_, let date): "已是最新版本 · \(date.formatted(date: .omitted, time: .shortened))"
+        case .available(let release): "发现新版本 \(release.tagName)"
+        case .downloading: "正在下载…"
+        case .verifying: "正在验证…"
+        case .installing: "正在安装…"
+        case .readyToRelaunch: "正在重启…"
+        case .manualInstallRequired(_, let message), .failed(let message): message
+        }
+    }
+
+    private func updateButton(compact: Bool) -> some View {
+        let phase = appState.updatePhase
+        return Button {
+            if case .available = phase {
+                appState.installAvailableUpdate()
+            } else {
+                appState.checkForUpdates()
+            }
+        } label: {
+            Group {
+                if case .available(let release) = phase {
+                    Text(compact ? "更新" : "立即安装 \(release.tagName)")
+                } else {
+                    Text(phase.isBusy ? updateStatus : "检查更新")
+                }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(Color.accentColor.opacity(0.18), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(phase.isBusy)
+    }
+
+    private var updateSettings: some View {
+        LiquidGlassCapsule(
+            cornerRadius: 28,
+            contentPadding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("软件更新").fontWeight(.semibold)
+                    Spacer()
+                    Text("v\(appState.currentAppVersion)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.10), in: Capsule())
+                }
+                Toggle(isOn: $appState.autoUpdateEnabled) {
+                    Label("自动检查更新", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .toggleStyle(.switch)
+                HStack(spacing: 8) {
+                    if !appState.updatePhase.isBusy {
+                        Text(updateStatus).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .lineLimit(2).help(updateStatus)
+                    }
+                    Spacer(minLength: 0)
+                    updateButton(compact: false).fixedSize()
+                    Button(action: appState.openReleasesPage) {
+                        Label("打开 GitHub 发布页", systemImage: "arrow.up.right.square").labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.plain)
+                    .help("打开 GitHub 发布页")
+                }
+            }
+            .font(.system(size: 13, weight: .medium))
+        }
+    }
+
     // MARK: Settings stack
 
     @ViewBuilder
@@ -335,6 +429,8 @@ public struct DashboardView: View {
                 }
                 .toggleStyle(.switch)
             }
+
+            updateSettings
 
             LiquidGlassCapsule(
                 cornerRadius: 28,

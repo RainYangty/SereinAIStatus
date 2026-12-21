@@ -2,18 +2,23 @@ name: Test, package and release
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v0.2.0)'
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   package:
+    if: github.event.deleted != true
     runs-on: macos-26
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     permissions:
       contents: read
     steps:
@@ -21,11 +26,30 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          RELEASE_TAG="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            RELEASE_TAG="v${INPUT_VERSION#v}"
+          fi
+          [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?)(\(([A-Za-z0-9._-]+)\))?$ ]] || {
+            echo "Invalid release version" >&2
+            exit 1
+          }
+          RELEASE_VERSION="${BASH_REMATCH[1]}"
+          RELEASE_BUILD="${BASH_REMATCH[5]:-$RELEASE_VERSION}"
+          echo "RELEASE_VERSION=$RELEASE_VERSION" >> "$GITHUB_ENV"
+          echo "RELEASE_BUILD=$RELEASE_BUILD" >> "$GITHUB_ENV"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
       - run: swift test
       - run: python3 -m unittest discover -s Plugins/serein-bar/tests -v
-      - run: ./Scripts/build_app.sh
+      - run: SEREIN_VERSION="$RELEASE_VERSION" SEREIN_BUILD_NUMBER="$RELEASE_BUILD" ./Scripts/build_app.sh
       - name: Verify and archive the app
         run: |
+          [[ "$(plutil -extract CFBundleShortVersionString raw build/SereinBar.app/Contents/Info.plist)" == "$RELEASE_VERSION" ]]
+          [[ "$(plutil -extract CFBundleVersion raw build/SereinBar.app/Contents/Info.plist)" == "$RELEASE_BUILD" ]]
           codesign --verify --deep --strict build/SereinBar.app
           cmp Resources/AppIcon.icns build/SereinBar.app/Contents/Resources/AppIcon.icns
           ditto -c -k --sequesterRsrc --keepParent build/SereinBar.app SereinBar-macos-arm64.zip
@@ -39,9 +63,10 @@ jobs:
 
   publish:
     needs: package
-    if: github.event_name == 'push' && !github.event.deleted
     runs-on: macos-15
-    concurrency: release-${{ github.ref }}
+    concurrency: release-${{ needs.package.outputs.tag }}
+    env:
+      RELEASE_TAG: ${{ needs.package.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -53,28 +78,22 @@ jobs:
         run: |
           shasum -a 256 -c SHA256SUMS.txt
           assets=(SereinBar-macos-arm64.zip SHA256SUMS.txt)
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            head_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
-            if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
-              echo "Skipping superseded main build"
-              exit 0
-            fi
-            tag=latest
-            flags=(--title "Latest Build (main)" --prerelease --latest=false)
-            if gh api "repos/$GH_REPO/git/ref/tags/latest" --silent; then
-              gh api --method PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true --silent
-            fi
-            if ! gh release view "$tag" >/dev/null 2>&1; then
-              gh release create "$tag" --target "$GITHUB_SHA" "${flags[@]}" --notes "Built from $GITHUB_SHA" "${assets[@]}"
-              exit 0
-            fi
-            gh release edit "$tag" "${flags[@]}" --notes "Built from $GITHUB_SHA"
-          else
-            tag="$GITHUB_REF_NAME"
-            if ! gh release view "$tag" >/dev/null 2>&1; then
-              gh release create "$tag" --verify-tag --generate-notes "${assets[@]}"
-              exit 0
-            fi
-            gh release edit "$tag" --prerelease=false --draft=false
+          flags=(--latest)
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            flags=(--prerelease --latest=false)
           fi
-          gh release upload "$tag" --clobber "${assets[@]}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            if [[ "$RELEASE_TAG" != *-* ]]; then
+              flags+=(--prerelease=false)
+            fi
+            gh release edit "$RELEASE_TAG" --draft=false "${flags[@]}"
+            gh release upload "$RELEASE_TAG" --clobber "${assets[@]}"
+          else
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] &&
+               ! gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --silent; then
+              flags+=(--target "$GITHUB_SHA")
+            else
+              flags+=(--verify-tag)
+            fi
+            gh release create "$RELEASE_TAG" --generate-notes "${flags[@]}" "${assets[@]}"
+          fi

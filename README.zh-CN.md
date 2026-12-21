@@ -57,18 +57,21 @@ git submodule update --init --recursive
 
 ## 构建与运行
 
-每次推送到 `main` 或推送 `v*` 版本标签时，GitHub Actions 都会自动构建 `SereinBar-macos-arm64.zip`。Apple 芯片用户可从 [Releases](https://github.com/RainYangty/SereinBar/releases) 下载正式版或 [main 最新预发布版](https://github.com/RainYangty/SereinBar/releases/tag/latest)。
+GitHub Actions（`.github/workflows/ci-release.yml`）现在改为**标签驱动**：不再在每次推送到 `main` 时构建，只有在推送版本标签（如 `v0.2.0`），或通过 `workflow_dispatch` 手动指定版本标签时才会运行。每次运行会先执行测试，再构建 `SereinBar-macos-arm64.zip` 与 `SHA256SUMS.txt`，并为该标签发布 GitHub Release。Apple 芯片用户可从 [Releases](https://github.com/RainYangty/SereinBar/releases) 下载，或直接使用[内置自动更新](#内置自动更新)。
 
 环境要求：macOS 14+，Xcode 命令行工具（Swift 5.10+）。
 
 ```bash
-./Scripts/build_app.sh --open   # release build + ad-hoc signed build/SereinBar.app
-swift test                      # unit tests
+./Scripts/build_app.sh --open                  # release 构建 + ad-hoc 签名的 build/SereinBar.app
+./Scripts/build_app.sh --version 0.2.0 --open  # 指定版本号（也可用 SEREIN_VERSION=0.2.0）
+swift test                                     # 单元测试
 ```
 
 `build_app.sh` 会执行 `swift build -c release`，组装 `build/SereinBar.app`
 （`LSUIElement = true`，bundle id 为 `com.serein.bar`），对其进行 ad-hoc 签名，
-并可选地自动打开它。应用只存在于菜单栏中，可通过右键状态栏图标的菜单退出。
+并可选地自动打开它。`CFBundleShortVersionString` 取自 `--version`（或环境变量
+`SEREIN_VERSION`），未指定时回退到最近的 git 标签，再没有则为 `0.1.0`。
+应用只存在于菜单栏中，可通过右键状态栏图标的菜单退出。
 
 开发调试时：
 
@@ -77,6 +80,15 @@ swift build
 swift run SereinBar        # 不生成 .app 包，通知功能关闭
 swift test
 ```
+
+## 内置自动更新
+
+SereinBar 可从 `RainYangty/SereinBar` 的 [GitHub Releases](https://github.com/RainYangty/SereinBar/releases) 自动更新：
+
+- **后台检查**：开启「设置 → 软件更新 → 自动检查更新」（默认开启）后，SereinBar 约每 6 小时静默检查一次新的正式版本。草稿、预发布版本以及带 `-rc` / `-beta` 的标签都会被忽略，后台检查失败也不会向用户显示错误。
+- **手动检查**：点击设置中的「**检查更新**」可立即检查，并显示已是最新版本或错误信息；旁边的箭头按钮可打开 GitHub 发布页。发现新版本时，控制台也会显示带一键安装按钮的横幅。
+- **校验下载**：更新程序会下载 `SereinBar-macos-arm64.zip`，按同一 Release 的 `SHA256SUMS.txt` 校验 SHA-256，解压后再执行代码签名验证（`codesign --verify --deep --strict`）。
+- **一键安装并重启**：当 SereinBar 运行在可写的 `.app` 位置时，会就地替换应用包并自动重启；否则会在访达中显示已验证的应用，方便你拖入「应用程序」。
 
 ## 工作原理
 
@@ -96,11 +108,13 @@ Sources/SereinBar/
 │   ├── HookInstaller.swift     可复制的 Claude Code / Codex Hook 片段 + curl 测试命令
 │   ├── MagpieCollector.swift   仅读取元数据的 Magpie 状态（在线情况、今日 token 数、配额告警）
 │   └── ProcessProbe.swift      旧版进程探测逻辑，实时模式下不使用（仅测试使用）
-└── UI/
-    ├── MenuBarController.swift   NSStatusItem 实时环形指示器、弹出式控制台、右键菜单
-    ├── DashboardView.swift       代理控制台 + 设置 / Hook 视图
-    └── VisualEffects.swift       玻璃特效、品牌图标、格式化工具
-Tests/SereinBarTests/       针对 Hook、合并器、安装器、UI 辅助功能的单元测试
+├── UI/
+│   ├── MenuBarController.swift   NSStatusItem 实时环形指示器、弹出式控制台、右键菜单
+│   ├── DashboardView.swift       代理控制台 + 设置 / Hook / 更新视图
+│   └── VisualEffects.swift       玻璃特效、品牌图标、格式化工具
+└── Updates/
+    └── ReleaseUpdater.swift      GitHub Releases 更新程序：语义化版本、SHA-256 与代码签名校验
+Tests/SereinBarTests/       针对 Hook、合并器、安装器、更新器、UI 辅助功能的单元测试
 Scripts/build_app.sh             release 构建 + ad-hoc 签名的 .app 包
 Plugins/serein-bar/        Hook 上报器子模块（Antigravity / Codex / Claude Code / dsh）
 ```
