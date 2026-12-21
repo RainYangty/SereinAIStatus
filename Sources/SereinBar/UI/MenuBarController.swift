@@ -56,6 +56,17 @@ private final class ConsolePanel: NSPanel {
 /// Hosting view that accepts the very first click inside a non-activating panel.
 private final class ConsoleHostingView: NSHostingView<DashboardView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Keep the transparent backdrop 100% shadow-free: AppKit can reinstate shadows
+    /// on the hosting view, its layer, or the panel during layout passes.
+    override func layout() {
+        super.layout()
+        shadow = nil
+        layer?.shadowOpacity = 0
+        layer?.shadowRadius = 0
+        layer?.backgroundColor = NSColor.clear.cgColor
+        window?.hasShadow = false
+    }
 }
 
 struct ConsoleReopenGuard {

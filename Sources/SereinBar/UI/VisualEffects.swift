@@ -980,7 +980,11 @@ public struct LiquidGlassCapsule<Content: View>: View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let glass = tint.map { Glass.regular.tint($0.opacity(highlighted ? 0.14 : 0.10)) } ?? .regular
-            label.glassEffect(interactive ? glass.interactive() : glass, in: shape)
+            label
+                .glassEffect(interactive ? glass.interactive() : glass, in: shape)
+                // Clip the outer ambient drop shadow `.glassEffect` renders outside
+                // `shape`; the fill, refraction, and inner specular rim stay intact.
+                .clipShape(shape)
         } else {
             fallbackSurface(label: label, in: shape)
         }
