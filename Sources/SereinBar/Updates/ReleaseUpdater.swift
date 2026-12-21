@@ -38,6 +38,19 @@ public struct SemanticVersion: Comparable, Equatable, Sendable, CustomStringConv
         core.joined(separator: ".") + (prerelease.isEmpty ? "" : "-" + prerelease.joined(separator: "."))
     }
 
+    /// Compact display version: `0.1.200` displays as `0.1.2`, while `0.1.256` / `0.1.168` keep all digits.
+    public var displayString: String {
+        var displayCore = core
+        if let patch = Int(core[2]), patch >= 100, patch % 100 == 0 {
+            displayCore[2] = String(patch / 100)
+        }
+        return displayCore.joined(separator: ".") + (prerelease.isEmpty ? "" : "-" + prerelease.joined(separator: "."))
+    }
+
+    public static func displayVersion(from raw: String) -> String {
+        SemanticVersion(raw)?.displayString ?? raw
+    }
+
     public static func < (lhs: Self, rhs: Self) -> Bool {
         func precedes(_ left: String, _ right: String) -> Bool {
             let numeric = left.allSatisfy(\.isNumber)
@@ -60,6 +73,19 @@ public struct GitHubReleaseInfo: Equatable, Sendable {
     public let assetName: String
     public let assetDownloadURL: URL
     public let checksumDownloadURL: URL?
+
+    public var displayTagName: String {
+        let prefix = tagName.hasPrefix("v") ? "v" : ""
+        let suffix: String
+        if let open = tagName.firstIndex(of: "("), tagName.hasSuffix(")") {
+            suffix = String(tagName[open...])
+        } else if let plus = tagName.firstIndex(of: "+") {
+            suffix = String(tagName[plus...])
+        } else {
+            suffix = ""
+        }
+        return "\(prefix)\(version.displayString)\(suffix)"
+    }
 }
 
 public enum UpdatePhase: Equatable, Sendable {
@@ -109,6 +135,7 @@ public final class GitHubReleaseUpdater: ReleaseUpdating, @unchecked Sendable {
 
     public func checkLatestRelease() async throws -> GitHubReleaseInfo? {
         var request = URLRequest(url: latestURL)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("SereinBar/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)

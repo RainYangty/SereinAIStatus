@@ -460,7 +460,7 @@ public struct DashboardView: View {
             LiquidGlassCapsule(height: 48, contentPadding: EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 10)) {
                 HStack {
                     Image(systemName: "arrow.down.circle")
-                    Text("发现新版本 \(release.tagName)").lineLimit(1)
+                    Text("发现新版本 \(release.displayTagName)").lineLimit(1)
                     Spacer(minLength: 0)
                     updateButton(compact: true)
                 }
@@ -475,7 +475,7 @@ public struct DashboardView: View {
         case .idle: "尚未检查更新"
         case .checking: "正在检查…"
         case .upToDate(_, let date): "已是最新版本 · \(date.formatted(date: .omitted, time: .shortened))"
-        case .available(let release): "发现新版本 \(release.tagName)"
+        case .available(let release): "发现新版本 \(release.displayTagName)"
         case .downloading: "正在下载…"
         case .verifying: "正在验证…"
         case .installing: "正在安装…"
@@ -495,7 +495,7 @@ public struct DashboardView: View {
         } label: {
             Group {
                 if case .available(let release) = phase {
-                    Text(compact ? "更新" : "立即安装 \(release.tagName)")
+                    Text(compact ? "更新" : "立即安装 \(release.displayTagName)")
                 } else {
                     Text(phase.isBusy ? updateStatus : "检查更新")
                 }
@@ -519,7 +519,7 @@ public struct DashboardView: View {
                 HStack {
                     Text("软件更新").fontWeight(.semibold)
                     Spacer()
-                    Text("v\(appState.currentAppVersion)")
+                    Text("v\(SemanticVersion.displayVersion(from: appState.currentAppVersion))")
                         .font(.system(size: 11, design: .monospaced))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.primary.opacity(0.10), in: Capsule())

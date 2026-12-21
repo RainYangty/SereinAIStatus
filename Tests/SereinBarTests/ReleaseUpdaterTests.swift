@@ -69,6 +69,11 @@ final class ReleaseUpdaterTests: XCTestCase {
         XCTAssertEqual(paren, plain)
         XCTAssertEqual(plus, plain)
         XCTAssertEqual(paren?.description, "0.1.168")
+        XCTAssertEqual(SemanticVersion("0.1.200")?.displayString, "0.1.2")
+        XCTAssertEqual(SemanticVersion("0.1.256")?.displayString, "0.1.256")
+        XCTAssertEqual(SemanticVersion("0.1.168")?.displayString, "0.1.168")
+        XCTAssertEqual(SemanticVersion("0.1.0")?.displayString, "0.1.0")
+        XCTAssertGreaterThan(SemanticVersion("0.1.200")!, SemanticVersion("0.1.168")!)
         XCTAssertNil(SemanticVersion("v0.1.168()"))
         XCTAssertNil(SemanticVersion("v0.1.168+"))
     }
