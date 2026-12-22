@@ -192,7 +192,7 @@ public struct DashboardView: View {
         let counts = Dictionary(grouping: agents, by: \.kind).mapValues(\.count)
         return ForEach(Array(agents.enumerated()), id: \.element.id) { index, agent in
             AgentGlassCapsule(item: agent, showSession: counts[agent.kind, default: 0] > 1,
-                              expanded: expanded, morphNS: morphNS) {
+                              expanded: expanded, isAnimating: appState.isConsoleVisible, morphNS: morphNS) {
                 if expanded {
                     appState.activateAgent(agent)
                 } else {
@@ -273,13 +273,14 @@ public struct DashboardView: View {
                               ? "exclamationmark.circle.fill"
                               : "checkmark.circle.fill")
                             .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(appState.hookActionIsError ? Color(hex: "#FF453A") : Color(hex: "#22C55E"))
                         Text(message)
                             .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Color.primary)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(appState.hookActionIsError ? Color(hex: "#FF453A") : Color(hex: "#22C55E"))
                     .transition(.opacity)
                 }
 
@@ -341,7 +342,7 @@ public struct DashboardView: View {
                     .frame(width: 5, height: 5)
                 Text(installed ? "已接入" : "未接入")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(installed ? Color(hex: "#22C55E") : Color.secondary)
+                    .foregroundStyle(Color.primary)
                     .fixedSize()
             }
             .help(status?.configPath ?? target.displayName)
@@ -551,6 +552,109 @@ public struct DashboardView: View {
         }
     }
 
+    @ViewBuilder
+    private var notificationSyncRow: some View {
+        switch appState.notificationPermission {
+        case .denied:
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#FF9F0A"))
+                Text(appState.notificationFeedback ?? "系统设置中未允许通知")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                notificationPillButton(title: "前往开启", accent: true) {
+                    appState.openSystemNotificationSettings()
+                }
+            }
+        case .notDetermined:
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(appState.notificationFeedbackIsError ? Color(hex: "#FF9F0A") : Color.accentColor)
+                Text(appState.notificationFeedback ?? "尚未授予系统通知权限")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                notificationPillButton(title: "请求权限", accent: true) {
+                    appState.requestNotificationPermission()
+                }
+                notificationPillButton(title: "测试", accent: false) {
+                    appState.sendTestNotification()
+                }
+            }
+        case .authorizedBannerMuted:
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#FF9F0A"))
+                Text(appState.notificationFeedback ?? "提醒样式为“无”，不会弹横幅")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                notificationPillButton(title: "前往设置", accent: true) {
+                    appState.openSystemNotificationSettings()
+                }
+            }
+        case .authorized:
+            if appState.notificationFeedbackIsError, let feedback = appState.notificationFeedback {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#FF453A"))
+                    Text(feedback)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+            }
+        case .unavailable:
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color.secondary)
+                Text(appState.notificationFeedback ?? "当前运行环境不支持系统通知")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func notificationPillButton(title: String, accent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(
+                        accent
+                            ? Color.accentColor.opacity(0.20)
+                            : Color.primary.opacity(colorScheme == .light ? 0.10 : 0.14)
+                    )
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        accent
+                            ? Color.accentColor.opacity(0.35)
+                            : Color.primary.opacity(colorScheme == .light ? 0.10 : 0.14),
+                        lineWidth: 0.8
+                    )
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
     // MARK: Settings stack
 
     @ViewBuilder
@@ -566,12 +670,22 @@ public struct DashboardView: View {
                             .frame(width: 16, alignment: .center)
                         Text("桌面通知提醒")
                         Spacer(minLength: 0)
-                        Toggle("桌面通知提醒", isOn: $appState.notificationsEnabled)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
+                        if appState.notificationPermission.canDeliver {
+                            notificationPillButton(title: "测试", accent: false) {
+                                appState.sendTestNotification()
+                            }
+                        }
+                        Toggle("桌面通知提醒", isOn: Binding(
+                            get: { appState.effectiveNotificationsEnabled },
+                            set: { appState.setNotificationsEnabled($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                     }
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color.primary)
+
+                    notificationSyncRow
 
                     HStack(spacing: 8) {
                         Image(systemName: "power.circle.fill")
@@ -589,10 +703,15 @@ public struct DashboardView: View {
                     .foregroundStyle(Color.primary)
 
                     if let error = appState.launchAtLoginError {
-                        Text(error)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color(hex: "#FF453A"))
-                            .lineLimit(2)
+                        HStack(spacing: 5) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Color(hex: "#FF453A"))
+                            Text(error)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(2)
+                        }
                     }
                 }
             }
@@ -735,6 +854,7 @@ public struct DashboardView: View {
         }
         if mode == .settings {
             appState.refreshHookStatuses()
+            appState.refreshNotificationPermission()
         }
     }
 
@@ -821,6 +941,7 @@ struct AgentGlassCapsule: View {
     let item: AgentStatusItem
     let showSession: Bool
     let expanded: Bool
+    var isAnimating: Bool = true
     let morphNS: Namespace.ID
     let onActivate: () -> Void
 
@@ -837,7 +958,7 @@ struct AgentGlassCapsule: View {
                 HStack(spacing: 9) {
                     AgentIconWell()
                         .overlay { AgentBrandIcon(kind: item.kind, size: expanded ? 22 : 19) }
-                        .overlay { AgentStatusRing(state: item.state) }
+                        .overlay { AgentStatusRing(state: item.state, isAnimating: isAnimating) }
                         .matchedGeometryEffect(id: "icon-\(item.id)", in: morphNS)
                         .frame(width: expanded ? 38 : 32, height: expanded ? 38 : 32)
 
@@ -906,6 +1027,9 @@ private extension AgentRunState {
 private struct AgentStatusRing: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: AgentRunState
+    var isAnimating: Bool = true
+
+    private var paused: Bool { reduceMotion || !isAnimating }
 
     private static let spectrum = AngularGradient(
         colors: [
@@ -926,14 +1050,14 @@ private struct AgentStatusRing: View {
         case .error:
             Circle().strokeBorder(Color(hex: "#FF3B30"), lineWidth: 2.2)
         case .delegating:
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { context in
                 let seconds = context.date.timeIntervalSinceReferenceDate
                 ZStack {
                     Circle()
                         .strokeBorder(Color.purple.opacity(0.14), lineWidth: 2.2)
                     Circle()
                         .strokeBorder(Self.spectrum, lineWidth: 2.2)
-                        .rotationEffect(.degrees(reduceMotion ? -45 : (seconds / 4.0) * 360))
+                        .rotationEffect(.degrees(paused ? -45 : (seconds / 4.0) * 360))
                 }
             }
         case .idle, .offline:
@@ -943,7 +1067,7 @@ private struct AgentStatusRing: View {
 
     @ViewBuilder
     private func spinningGradientRing(color: Color, period: Double) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: paused)) { context in
             let seconds = context.date.timeIntervalSinceReferenceDate
             let gradient = AngularGradient(
                 gradient: Gradient(stops: [
@@ -961,7 +1085,7 @@ private struct AgentStatusRing: View {
                     .strokeBorder(color.opacity(0.14), lineWidth: 2.2)
                 Circle()
                     .strokeBorder(gradient, lineWidth: 2.2)
-                    .rotationEffect(.degrees(reduceMotion ? -45 : (seconds / period) * 360))
+                    .rotationEffect(.degrees(paused ? -45 : (seconds / period) * 360))
             }
         }
     }

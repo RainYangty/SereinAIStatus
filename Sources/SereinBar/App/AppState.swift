@@ -10,7 +10,7 @@ import AppKit
 import SwiftUI
 import Combine
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 
 // MARK: - AppState
 
@@ -41,8 +41,17 @@ public final class AppState: ObservableObject {
             UserDefaults.standard.set(notificationsEnabled, forKey: DefaultsKey.notificationsEnabled)
         }
     }
+    @Published public private(set) var notificationPermission: NotificationPermissionStatus = .notDetermined
+    @Published public private(set) var notificationFeedback: String?
+    @Published public private(set) var notificationFeedbackIsError: Bool = false
 
-    @Published public var refreshInterval: TimeInterval = 1.0
+    /// Synced switch state reflecting both user preference and macOS system notification permission.
+    public var effectiveNotificationsEnabled: Bool {
+        notificationsEnabled && notificationPermission.canDeliver
+    }
+
+    @Published public var refreshInterval: TimeInterval = 10.0
+    @Published public var isConsoleVisible: Bool = false
     @Published public var hookServerRunning: Bool = false
     @Published public var hookPort: UInt16 = 47321
     @Published public var lastError: String?
@@ -98,9 +107,13 @@ public final class AppState: ObservableObject {
     private let merger: any StatusMerging
     private let updater: any ReleaseUpdating
     private let launchAtLoginManager: any LaunchAtLoginManaging
+    private let notificationManager: any UserNotificationManaging
     private let enableBackgroundUpdateCheck: Bool
     private var updateTask: Task<Void, Never>?
     private var launchAtLoginErrorClearTask: Task<Void, Never>?
+    private var notificationFeedbackClearTask: Task<Void, Never>?
+    private var becomeActiveObserver: NSObjectProtocol?
+    private var pendingEnableNotificationsAfterSettings = false
 
     // MARK: Private state
 
@@ -109,7 +122,6 @@ public final class AppState: ObservableObject {
     private var needsFollowUpRefresh = false
     private var lastMagpie: MagpieSnapshot = .empty
     private var didAttemptHookStart = false
-    private var didRequestNotificationAuthorization = false
     private var hookMessageClearTask: Task<Void, Never>?
 
     // MARK: Init
@@ -121,6 +133,7 @@ public final class AppState: ObservableObject {
         merger: any StatusMerging = StatusMerger(),
         updater: any ReleaseUpdating = GitHubReleaseUpdater(),
         launchAtLoginManager: any LaunchAtLoginManaging = LaunchAgentLoginManager(),
+        notificationManager: any UserNotificationManaging = SystemUserNotificationManager(),
         enableBackgroundUpdateCheck: Bool = true,
         hookHomeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         hookApplicationsDirectory: URL = HookInstaller.defaultApplicationsDirectory,
@@ -129,6 +142,7 @@ public final class AppState: ObservableObject {
         let defaults = UserDefaults.standard
         self.updater = updater
         self.launchAtLoginManager = launchAtLoginManager
+        self.notificationManager = notificationManager
         self.enableBackgroundUpdateCheck = enableBackgroundUpdateCheck
         self.hookHomeDirectory = hookHomeDirectory
         self.hookApplicationsDirectory = hookApplicationsDirectory
@@ -268,6 +282,19 @@ public final class AppState: ObservableObject {
     /// Starts the hook server (once) and begins the periodic refresh loop.
     public func startMonitoring() {
         guard monitorTask == nil else { return }
+        refreshNotificationPermission()
+
+        if becomeActiveObserver == nil {
+            becomeActiveObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.syncNotificationPermission()
+                }
+            }
+        }
 
         if enableBackgroundUpdateCheck {
             updateTask = Task { [weak self] in
@@ -298,6 +325,10 @@ public final class AppState: ObservableObject {
         monitorTask = nil
         updateTask?.cancel()
         updateTask = nil
+        if let becomeActiveObserver {
+            NotificationCenter.default.removeObserver(becomeActiveObserver)
+            self.becomeActiveObserver = nil
+        }
         Task { [weak self] in
             guard let self else { return }
             await self.hookServer.stop()
@@ -486,6 +517,146 @@ public final class AppState: ObservableObject {
 
     // MARK: Notifications
 
+    public func refreshNotificationPermission() {
+        Task { [weak self] in
+            await self?.syncNotificationPermission()
+        }
+    }
+
+    public func syncNotificationPermission() async {
+        let status = await notificationManager.permissionStatus()
+        notificationPermission = status
+        if status.canDeliver, pendingEnableNotificationsAfterSettings {
+            pendingEnableNotificationsAfterSettings = false
+            notificationsEnabled = true
+            if status == .authorizedBannerMuted {
+                setNotificationFeedback("系统通知已开启，但提醒样式为“无”（建议改为“横幅”）", isError: true)
+            } else {
+                setNotificationFeedback("已检测到系统通知开启，已自动同步启用", isError: false)
+            }
+        }
+    }
+
+    public func setNotificationsEnabled(_ enabled: Bool) {
+        if !enabled {
+            pendingEnableNotificationsAfterSettings = false
+            notificationsEnabled = false
+            notificationFeedback = nil
+            return
+        }
+        Task { [weak self] in
+            await self?.enableNotificationsWithPermissionCheck()
+        }
+    }
+
+    public func requestNotificationPermission() {
+        Task { [weak self] in
+            await self?.enableNotificationsWithPermissionCheck()
+        }
+    }
+
+    public func enableNotificationsWithPermissionCheck() async {
+        let status = await notificationManager.permissionStatus()
+        notificationPermission = status
+        switch status {
+        case .authorized:
+            pendingEnableNotificationsAfterSettings = false
+            notificationsEnabled = true
+            setNotificationFeedback("桌面通知已启用", isError: false)
+        case .authorizedBannerMuted:
+            pendingEnableNotificationsAfterSettings = false
+            notificationsEnabled = true
+            setNotificationFeedback("系统提醒样式当前为“无”，建议前往系统设置改为“横幅”", isError: true)
+        case .notDetermined:
+            do {
+                let granted = try await notificationManager.requestAuthorization()
+                let updated = await notificationManager.permissionStatus()
+                notificationPermission = updated
+                if granted || updated.canDeliver {
+                    pendingEnableNotificationsAfterSettings = false
+                    notificationsEnabled = true
+                    setNotificationFeedback("已获批并开启桌面通知", isError: false)
+                } else {
+                    notificationsEnabled = false
+                    setNotificationFeedback("通知权限未授予，可在系统设置中开启", isError: true)
+                }
+            } catch {
+                notificationsEnabled = false
+                setNotificationFeedback("请求通知权限失败：\(error.localizedDescription)", isError: true)
+            }
+        case .denied:
+            pendingEnableNotificationsAfterSettings = true
+            notificationsEnabled = false
+            setNotificationFeedback("系统设置中未开启通知权限，请点击“前往开启”", isError: true)
+        case .unavailable:
+            notificationsEnabled = false
+            setNotificationFeedback("仅支持在 SereinBar.app 应用包中使用桌面通知", isError: true)
+        }
+    }
+
+    public func openSystemNotificationSettings() {
+        pendingEnableNotificationsAfterSettings = true
+        notificationManager.openSystemNotificationSettings()
+    }
+
+    public func sendTestNotification() {
+        Task { [weak self] in
+            await self?.performSendTestNotification()
+        }
+    }
+
+    public func performSendTestNotification() async {
+        var status = await notificationManager.permissionStatus()
+        notificationPermission = status
+
+        if status == .notDetermined {
+            do {
+                _ = try await notificationManager.requestAuthorization()
+                status = await notificationManager.permissionStatus()
+                notificationPermission = status
+            } catch {
+                setNotificationFeedback("请求通知权限失败：\(error.localizedDescription)", isError: true)
+                return
+            }
+        }
+
+        switch status {
+        case .authorized, .authorizedBannerMuted:
+            notificationsEnabled = true
+            do {
+                try await notificationManager.postNotification(
+                    identifier: "SereinBar.test.\(UUID().uuidString)",
+                    title: "SereinBar · 通知测试",
+                    body: "桌面通知正常工作！当 Agent 等待批准或执行出错时会第一时间提醒你。"
+                )
+                if status == .authorizedBannerMuted {
+                    setNotificationFeedback("已发送（系统提醒样式为“无”，改为“横幅”才能在右上角弹窗）", isError: true)
+                } else {
+                    setNotificationFeedback("已发送测试通知，请留意屏幕右上角", isError: false)
+                }
+            } catch {
+                setNotificationFeedback("发送通知失败：\(error.localizedDescription)", isError: true)
+            }
+        case .denied, .notDetermined:
+            pendingEnableNotificationsAfterSettings = true
+            notificationsEnabled = false
+            setNotificationFeedback("系统设置中未开启通知权限，请先点击“前往开启”", isError: true)
+        case .unavailable:
+            setNotificationFeedback("仅支持在 SereinBar.app 应用包中发送桌面通知", isError: true)
+        }
+    }
+
+    private func setNotificationFeedback(_ message: String, isError: Bool) {
+        notificationFeedbackClearTask?.cancel()
+        notificationFeedbackIsError = isError
+        notificationFeedback = message
+        notificationFeedbackClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.notificationFeedback = nil
+        }
+    }
+
     /// Compares the previous and current snapshots and posts a user notification for
     /// agents that newly entered `waitingApproval` or `error`.
     public func notifyIfNeeded(previous: DashboardSnapshot, current: DashboardSnapshot) {
@@ -510,44 +681,31 @@ public final class AppState: ObservableObject {
         }
 
         guard !alerts.isEmpty else { return }
-        deliver(alerts)
+        Task { [weak self] in
+            await self?.deliver(alerts)
+        }
     }
 
-    /// `UNUserNotificationCenter.current()` traps in processes without a bundle
-    /// (e.g. `swift run` from a bare executable), so both checks must pass.
-    private var canUseUserNotifications: Bool {
-        guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else {
-            return false
-        }
-        return Bundle.main.bundleURL.pathExtension.lowercased() == "app"
-    }
-
-    private func deliver(_ alerts: [AgentStatusItem]) {
-        guard canUseUserNotifications else { return }
-
-        let center = UNUserNotificationCenter.current()
-        if !didRequestNotificationAuthorization {
-            didRequestNotificationAuthorization = true
-            center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        }
+    private func deliver(_ alerts: [AgentStatusItem]) async {
+        let status = await notificationManager.permissionStatus()
+        notificationPermission = status
+        guard status.canDeliver else { return }
 
         for agent in alerts {
-            let content = UNMutableNotificationContent()
+            let title: String
+            let body: String
             switch agent.state {
             case .waitingApproval:
-                content.title = "SereinBar — \(agent.name) needs approval"
-                content.body = agent.detail ?? "Waiting for your approval to continue."
+                title = "SereinBar · \(agent.name) 等待你的批准"
+                body = agent.detail ?? "请前往对应工具确认并放行操作。"
             case .error:
-                content.title = "SereinBar — \(agent.name) hit an error"
-                content.body = agent.detail ?? "The agent reported an error."
+                title = "SereinBar · \(agent.name) 执行出错"
+                body = agent.detail ?? "Agent 报告了一个错误。"
             default:
                 continue
             }
-            content.sound = .default
-
-            let identifier = "SereinBar.\(agent.id).\(agent.state.rawValue)"
-            let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-            center.add(request) { _ in }
+            let identifier = "SereinBar.\(agent.id).\(agent.state.rawValue).\(Int(Date().timeIntervalSince1970))"
+            try? await notificationManager.postNotification(identifier: identifier, title: title, body: body)
         }
     }
 }

@@ -8,6 +8,7 @@
 
 import AppKit
 import Foundation
+import UserNotifications
 
 @main
 struct SereinBarApp {
@@ -29,11 +30,16 @@ struct SereinBarApp {
 // MARK: - AppDelegate
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var appState: AppState?
     private var menuBarController: MenuBarController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleURL.pathExtension.lowercased() == "app",
+           let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty {
+            UNUserNotificationCenter.current().delegate = self
+        }
+
         let state = AppState()
         appState = state
 
@@ -41,6 +47,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBarController = menuBar
 
         state.startMonitoring()
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
     }
 
     func applicationWillTerminate(_ notification: Notification) {

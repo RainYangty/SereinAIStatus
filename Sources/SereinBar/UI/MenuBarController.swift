@@ -277,7 +277,9 @@ public final class MenuBarController: NSObject {
 
         transitionGeneration += 1
         isConsoleVisible = true
+        appState.isConsoleVisible = true
         reopenGuard = ConsoleReopenGuard()
+        appState.refreshNotificationPermission()
         currentFrame = target
         let startFrame = target.offsetBy(dx: 0, dy: 12)
         panel.ignoresMouseEvents = false
@@ -317,6 +319,7 @@ public final class MenuBarController: NSObject {
         panel.ignoresMouseEvents = true
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            appState.isConsoleVisible = false
             panel.orderOut(nil)
             return
         }
@@ -329,6 +332,7 @@ public final class MenuBarController: NSObject {
         }, completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.transitionGeneration == generation, !self.isConsoleVisible else { return }
+                self.appState.isConsoleVisible = false
                 self.panel.orderOut(nil)
                 self.panel.alphaValue = 1
             }
