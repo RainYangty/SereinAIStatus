@@ -49,6 +49,8 @@ public final class AppState: ObservableObject {
     @Published public var autoUpdateEnabled: Bool {
         didSet { UserDefaults.standard.set(autoUpdateEnabled, forKey: DefaultsKey.autoUpdateEnabled) }
     }
+    @Published public private(set) var launchAtLoginEnabled: Bool = false
+    @Published public private(set) var launchAtLoginError: String?
     @Published public private(set) var updatePhase: UpdatePhase = .idle
     public var currentAppVersion: String { updater.currentVersionString }
 
@@ -95,8 +97,10 @@ public final class AppState: ObservableObject {
     private let hookServer: any HookServerProtocol
     private let merger: any StatusMerging
     private let updater: any ReleaseUpdating
+    private let launchAtLoginManager: any LaunchAtLoginManaging
     private let enableBackgroundUpdateCheck: Bool
     private var updateTask: Task<Void, Never>?
+    private var launchAtLoginErrorClearTask: Task<Void, Never>?
 
     // MARK: Private state
 
@@ -116,6 +120,7 @@ public final class AppState: ObservableObject {
         hookServer: any HookServerProtocol = HookServer(port: 47321),
         merger: any StatusMerging = StatusMerger(),
         updater: any ReleaseUpdating = GitHubReleaseUpdater(),
+        launchAtLoginManager: any LaunchAtLoginManaging = LaunchAgentLoginManager(),
         enableBackgroundUpdateCheck: Bool = true,
         hookHomeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         hookApplicationsDirectory: URL = HookInstaller.defaultApplicationsDirectory,
@@ -123,6 +128,7 @@ public final class AppState: ObservableObject {
     ) {
         let defaults = UserDefaults.standard
         self.updater = updater
+        self.launchAtLoginManager = launchAtLoginManager
         self.enableBackgroundUpdateCheck = enableBackgroundUpdateCheck
         self.hookHomeDirectory = hookHomeDirectory
         self.hookApplicationsDirectory = hookApplicationsDirectory
@@ -138,7 +144,28 @@ public final class AppState: ObservableObject {
         self.hookServer = hookServer
         self.merger = merger
         self.hookPort = hookServer.port
+        launchAtLoginManager.syncIfEnabled()
+        self.launchAtLoginEnabled = launchAtLoginManager.isEnabled
         refreshHookStatuses()
+    }
+
+    // MARK: Launch at login
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try launchAtLoginManager.setEnabled(enabled)
+            launchAtLoginEnabled = launchAtLoginManager.isEnabled
+            launchAtLoginError = nil
+        } catch {
+            launchAtLoginEnabled = launchAtLoginManager.isEnabled
+            launchAtLoginError = error.localizedDescription
+            launchAtLoginErrorClearTask?.cancel()
+            launchAtLoginErrorClearTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                self?.launchAtLoginError = nil
+            }
+        }
     }
 
     // MARK: Hook / plugin auto-import

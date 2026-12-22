@@ -524,10 +524,15 @@ public struct DashboardView: View {
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.primary.opacity(0.10), in: Capsule())
                 }
-                Toggle(isOn: $appState.autoUpdateEnabled) {
-                    Label("自动检查更新", systemImage: "arrow.triangle.2.circlepath")
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .frame(width: 16, alignment: .center)
+                    Text("自动检查更新")
+                    Spacer(minLength: 0)
+                    Toggle("自动检查更新", isOn: $appState.autoUpdateEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                .toggleStyle(.switch)
                 HStack(spacing: 8) {
                     if !appState.updatePhase.isBusy {
                         Text(updateStatus).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -555,12 +560,41 @@ public struct DashboardView: View {
                 cornerRadius: 28,
                 contentPadding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
             ) {
-                Toggle(isOn: $appState.notificationsEnabled) {
-                    Label("桌面通知提醒", systemImage: "bell.badge.fill")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.primary)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell.badge.fill")
+                            .frame(width: 16, alignment: .center)
+                        Text("桌面通知提醒")
+                        Spacer(minLength: 0)
+                        Toggle("桌面通知提醒", isOn: $appState.notificationsEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.primary)
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "power.circle.fill")
+                            .frame(width: 16, alignment: .center)
+                        Text("开机自启动")
+                        Spacer(minLength: 0)
+                        Toggle("开机自启动", isOn: Binding(
+                            get: { appState.launchAtLoginEnabled },
+                            set: { appState.setLaunchAtLogin($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.primary)
+
+                    if let error = appState.launchAtLoginError {
+                        Text(error)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color(hex: "#FF453A"))
+                            .lineLimit(2)
+                    }
                 }
-                .toggleStyle(.switch)
             }
 
             updateSettings
