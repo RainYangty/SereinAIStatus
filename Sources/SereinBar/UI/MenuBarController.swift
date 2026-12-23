@@ -280,6 +280,7 @@ public final class MenuBarController: NSObject {
         appState.isConsoleVisible = true
         reopenGuard = ConsoleReopenGuard()
         appState.refreshNotificationPermission()
+        appState.refreshHookStatuses()
         currentFrame = target
         let startFrame = target.offsetBy(dx: 0, dy: 12)
         panel.ignoresMouseEvents = false

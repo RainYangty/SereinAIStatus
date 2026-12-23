@@ -66,17 +66,29 @@ public struct HookTargetStatus: Equatable, Sendable {
     public let configPath: String
     /// True when the agent appears to be installed locally (config dir, CLI or app).
     public let detected: Bool
+    /// True when hooks are written on disk but still require interactive user trust (e.g. Codex 0.177+).
+    public let needsTrust: Bool
+    /// Short warning badge such as "待信任" or "已禁用"; nil when the hook is healthy.
+    public let warningLabel: String?
+    /// Detailed explanation shown in the row tooltip.
+    public let warningDetail: String?
 
     public init(
         target: HookTarget,
         installed: Bool,
         configPath: String,
-        detected: Bool = false
+        detected: Bool = false,
+        needsTrust: Bool = false,
+        warningLabel: String? = nil,
+        warningDetail: String? = nil
     ) {
         self.target = target
         self.installed = installed
         self.configPath = configPath
         self.detected = detected
+        self.needsTrust = needsTrust
+        self.warningLabel = warningLabel
+        self.warningDetail = warningDetail
     }
 }
 
@@ -125,7 +137,9 @@ public enum HookInstaller {
     ]
 
     private static let cursorEvents = [
-        "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop"
+        "sessionStart", "beforeSubmitPrompt", "beforeShellExecution", "afterShellExecution",
+        "beforeMCPExecution", "afterMCPExecution", "beforeReadFile", "afterFileEdit",
+        "stop", "sessionEnd"
     ]
 
     private static let windsurfEvents = [
@@ -139,7 +153,15 @@ public enum HookInstaller {
     ]
 
     private static let clineEvents = [
-        "TaskStart", "PreToolUse", "PostToolUse", "TaskComplete"
+        "TaskStart", "TaskResume", "PreToolUse", "PostToolUse", "TaskComplete", "TaskCancel"
+    ]
+
+    private static let qwenEvents = [
+        "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"
+    ]
+
+    private static let droidEvents = [
+        "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"
     ]
 
     private static let openCodeManagedMarker = "// serein-bar-managed"
@@ -165,6 +187,24 @@ public enum HookInstaller {
         }
         var seen = Set<String>()
         return (environmentPaths + systemPaths + userPaths).filter { seen.insert($0).inserted }
+    }
+
+    /// Resolves an absolute `python3` executable for hook commands so agents that
+    /// spawn hooks without a shell or with a minimal `PATH` can still run the reporter.
+    public static func resolvedPythonPath(executableSearchPaths: [String]? = nil) -> String {
+        let fileManager = FileManager.default
+        for path in ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
+        where fileManager.isExecutableFile(atPath: path) {
+            return path
+        }
+        let searchPaths = executableSearchPaths ?? defaultExecutableSearchPaths()
+        for directory in searchPaths {
+            let candidate = URL(fileURLWithPath: directory).appendingPathComponent("python3").path
+            if fileManager.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        return "python3"
     }
 
     // MARK: - Public snippets
@@ -274,7 +314,7 @@ public enum HookInstaller {
         case .qwenCode:
             return homeDirectory.appendingPathComponent(".qwen/settings.json")
         case .droid:
-            return homeDirectory.appendingPathComponent(".factory/settings.json")
+            return homeDirectory.appendingPathComponent(".factory/hooks.json")
         }
     }
 
@@ -314,12 +354,19 @@ public enum HookInstaller {
         case .antigravity:
             return exists(".antigravity")
                 || exists(".gemini/antigravity")
-                || exists(".gemini/config")
+                || exists(".gemini/config/plugins")
                 || hasApp("Antigravity")
         case .claudeCode:
-            return exists(".claude") || hasBinary("claude") || hasApp("Claude")
+            return exists(".claude") || hasBinary("claude")
         case .codex:
-            return exists(".codex") || hasBinary("codex") || hasApp("Codex")
+            return exists(".codex")
+                || hasBinary("codex")
+                || hasApp("Codex")
+                || fileManager.fileExists(
+                    atPath: applicationsDirectory
+                        .appendingPathComponent("ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app")
+                        .path
+                )
         case .opencode:
             return exists(".config/opencode") || hasBinary("opencode") || hasApp("OpenCode")
         case .geminiCLI:
@@ -333,7 +380,10 @@ public enum HookInstaller {
         case .copilot:
             return exists(".copilot") || hasBinary("copilot")
         case .cline:
-            return exists("Documents/Cline") || exists(".cline") || hasBinary("cline")
+            return exists("Documents/Cline")
+                || exists(".cline")
+                || hasBinary("cline")
+                || exists("Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev")
         case .qwenCode:
             return exists(".qwen") || hasBinary("qwen")
         case .droid:
@@ -385,6 +435,40 @@ public enum HookInstaller {
                 && containsManagedCommand(at: configURL)
         }
 
+        var needsTrust = false
+        var warningLabel: String?
+        var warningDetail: String?
+        if installed {
+            switch target {
+            case .codex:
+                if codexHooksDisabled(homeDirectory: homeDirectory) {
+                    warningLabel = "已禁用"
+                    warningDetail = "~/.codex/config.toml 中已关闭 hooks 功能"
+                } else if codexHooksNeedTrust(homeDirectory: homeDirectory) {
+                    needsTrust = true
+                    warningLabel = "待信任"
+                    warningDetail = "Codex Hook 尚未在终端完成首次信任授权"
+                }
+            case .claudeCode:
+                if hasDisableAllHooks(at: configURL) {
+                    warningLabel = "已禁用"
+                    warningDetail = "~/.claude/settings.json 中 disableAllHooks 为 true"
+                }
+            case .geminiCLI:
+                if geminiHooksDisabled(at: configURL) {
+                    warningLabel = "已禁用"
+                    warningDetail = "~/.gemini/settings.json 中 hooksConfig.enabled 为 false"
+                }
+            case .qwenCode:
+                if hasDisableAllHooks(at: configURL) {
+                    warningLabel = "已禁用"
+                    warningDetail = "~/.qwen/settings.json 中 disableAllHooks 为 true"
+                }
+            default:
+                break
+            }
+        }
+
         return HookTargetStatus(
             target: target,
             installed: installed,
@@ -394,7 +478,10 @@ public enum HookInstaller {
                 homeDirectory: homeDirectory,
                 applicationsDirectory: applicationsDirectory,
                 executableSearchPaths: executableSearchPaths
-            )
+            ),
+            needsTrust: needsTrust,
+            warningLabel: warningLabel,
+            warningDetail: warningDetail
         )
     }
 
@@ -419,7 +506,8 @@ public enum HookInstaller {
         target: HookTarget,
         port: UInt16 = defaultPort,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-        pluginSourceDirectory: URL? = nil
+        pluginSourceDirectory: URL? = nil,
+        executableSearchPaths: [String]? = nil
     ) throws {
         // OpenCode's plugin is fully self-contained ESM and needs no reporter script.
         if target == .opencode {
@@ -443,6 +531,8 @@ public enum HookInstaller {
             executable: true
         )
 
+        let pythonPath = resolvedPythonPath(executableSearchPaths: executableSearchPaths)
+
         switch target {
         case .antigravity:
             try installAntigravity(
@@ -455,14 +545,18 @@ public enum HookInstaller {
                 into: configURL(for: .claudeCode, homeDirectory: homeDirectory),
                 events: claudeEvents,
                 agent: "claudeCode",
-                port: port
+                port: port,
+                homeDirectory: homeDirectory,
+                pythonPath: pythonPath
             )
         case .codex:
             try mergeHooks(
                 into: configURL(for: .codex, homeDirectory: homeDirectory),
                 events: codexEvents,
                 agent: "codex",
-                port: port
+                port: port,
+                homeDirectory: homeDirectory,
+                pythonPath: pythonPath
             )
         case .opencode:
             try installOpenCodePlugin(homeDirectory: homeDirectory, port: port)
@@ -471,7 +565,15 @@ public enum HookInstaller {
                 into: configURL(for: .geminiCLI, homeDirectory: homeDirectory),
                 events: geminiEvents,
                 agent: "geminiCLI",
-                port: port
+                port: port,
+                homeDirectory: homeDirectory,
+                pythonPath: pythonPath,
+                entryStyle: .gemini,
+                rootMutator: { root in
+                    var hooksConfig: [String: Any] = root["hooksConfig"] as? [String: Any] ?? [:]
+                    hooksConfig["enabled"] = true
+                    root["hooksConfig"] = hooksConfig
+                }
             )
         case .cursor:
             try mergeHooks(
@@ -479,7 +581,9 @@ public enum HookInstaller {
                 events: cursorEvents,
                 agent: "cursor",
                 port: port,
-                entryStyle: .direct,
+                homeDirectory: homeDirectory,
+                pythonPath: pythonPath,
+                entryStyle: .cursor,
                 ensureVersion: 1
             )
         case .windsurf:
@@ -488,25 +592,40 @@ public enum HookInstaller {
                 events: windsurfEvents,
                 agent: "windsurf",
                 port: port,
-                entryStyle: .direct
+                homeDirectory: homeDirectory,
+                pythonPath: pythonPath,
+                entryStyle: .windsurf
             )
         case .copilot:
-            try installCopilotHookFile(homeDirectory: homeDirectory, port: port)
+            try installCopilotHookFile(
+                homeDirectory: homeDirectory,
+                port: port,
+                pythonPath: pythonPath
+            )
         case .cline:
-            try installClineHooks(homeDirectory: homeDirectory, port: port)
+            try installClineHooks(
+                homeDirectory: homeDirectory,
+                port: port,
+                pythonPath: pythonPath
+            )
         case .qwenCode:
             try mergeHooks(
                 into: configURL(for: .qwenCode, homeDirectory: homeDirectory),
-                events: claudeEvents,
+                events: qwenEvents,
                 agent: "qwenCode",
-                port: port
+                port: port,
+                homeDirectory: homeDirectory,
+                pythonPath: pythonPath
             )
         case .droid:
             try mergeHooks(
                 into: configURL(for: .droid, homeDirectory: homeDirectory),
-                events: claudeEvents,
+                events: droidEvents,
                 agent: "droid",
-                port: port
+                port: port,
+                homeDirectory: homeDirectory,
+                pythonPath: pythonPath,
+                layout: .topLevelEventMap
             )
         }
     }
@@ -530,7 +649,8 @@ public enum HookInstaller {
                 target: target,
                 port: port,
                 homeDirectory: homeDirectory,
-                pluginSourceDirectory: pluginSourceDirectory
+                pluginSourceDirectory: pluginSourceDirectory,
+                executableSearchPaths: executableSearchPaths
             )
         }
     }
@@ -556,23 +676,24 @@ public enum HookInstaller {
         const SEREIN_BAR_TIMEOUT_MS = 250;
 
         async function postSereinBarEvent(payload) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), SEREIN_BAR_TIMEOUT_MS);
           try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), SEREIN_BAR_TIMEOUT_MS);
             await fetch(SEREIN_BAR_ENDPOINT, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ ...payload, agent: "opencode" }),
               signal: controller.signal,
             }).catch(() => {});
-            clearTimeout(timer);
           } catch {
             // SereinBar is optional; never break the host CLI.
+          } finally {
+            clearTimeout(timer);
           }
         }
 
         export const SereinBarPlugin = async ({ directory, worktree } = {}) => {
-          const projectPath = worktree || directory || undefined;
+          const projectPath = (worktree && worktree !== "/" ? worktree : directory) || undefined;
 
           const report = (state, extra = {}) => postSereinBarEvent({
             state,
@@ -603,14 +724,29 @@ public enum HookInstaller {
               }
               if (type === "session.error") {
                 const error = properties.error || {};
-                const message = error.message || error.name || "执行出错";
+                const message = error?.data?.message || error?.message || error?.name || "执行出错";
                 await report("error", { sessionId, detail: String(message) });
+                return;
+              }
+              if (type === "permission.asked" || type === "permission.updated") {
+                const permission = properties.permission || properties.tool || properties.toolName;
+                await report("waiting_approval", {
+                  sessionId,
+                  toolName: permission || undefined,
+                  detail: "等待你的批准",
+                });
+                return;
+              }
+              if (type === "permission.replied") {
+                await report("running", { sessionId, detail: "继续执行中" });
               }
             },
             "tool.execute.before": async (input = {}) => {
               const toolName = input.tool || input.toolName || undefined;
               const delegated = toolName === "task" || toolName === "agent";
-              await report(delegated ? "delegating" : "tool_calling", {
+              void postSereinBarEvent({
+                state: delegated ? "delegating" : "tool_calling",
+                projectPath,
                 toolName,
                 sessionId: input.sessionID || input.sessionId,
                 detail: delegated
@@ -619,25 +755,21 @@ public enum HookInstaller {
               });
             },
             "tool.execute.after": async (input = {}) => {
-              await report("running", {
+              void postSereinBarEvent({
+                state: "running",
+                projectPath,
                 toolName: input.tool || input.toolName || undefined,
                 sessionId: input.sessionID || input.sessionId,
                 detail: "分析工具结果",
               });
             },
-            "permission.asked": async (input = {}) => {
-              await report("waiting_approval", {
-                toolName: input.permission || input.tool || undefined,
+            "permission.ask": async (input = {}) => {
+              void postSereinBarEvent({
+                state: "waiting_approval",
+                projectPath,
+                toolName: input.permission || input.tool || input.type || undefined,
                 sessionId: input.sessionID || input.sessionId,
                 detail: "等待你的批准",
-              });
-            },
-            "permission.updated": async (input = {}) => {
-              const status = input.status || input.response || "";
-              const pending = status === "pending" || status === "asked";
-              await report(pending ? "waiting_approval" : "running", {
-                sessionId: input.sessionID || input.sessionId,
-                detail: pending ? "等待你的批准" : "继续执行中",
               });
             },
           };
@@ -647,11 +779,27 @@ public enum HookInstaller {
 
     // MARK: - Copilot CLI dedicated hook file
 
-    private static func installCopilotHookFile(homeDirectory: URL, port: UInt16) throws {
+    private static func installCopilotHookFile(
+        homeDirectory: URL,
+        port: UInt16,
+        pythonPath: String
+    ) throws {
+        let scriptPath = sharedScriptURL(homeDirectory: homeDirectory).path
         var hooks: [String: Any] = [:]
         for event in copilotEvents {
-            let command = hookCommand(agent: "copilot", event: event, port: port)
-            hooks[event] = [["type": "command", "command": command] as [String: Any]]
+            let command = hookCommand(
+                agent: "copilot",
+                event: event,
+                port: port,
+                pythonPath: pythonPath,
+                scriptPath: scriptPath
+            )
+            let entry: [String: Any] = [
+                "type": "command",
+                "bash": command,
+                "command": command
+            ]
+            hooks[event] = [entry]
         }
         let root: [String: Any] = ["version": 1, "hooks": hooks]
         try writeJSONObject(root, to: configURL(for: .copilot, homeDirectory: homeDirectory))
@@ -659,8 +807,13 @@ public enum HookInstaller {
 
     // MARK: - Cline executable hook scripts
 
-    private static func installClineHooks(homeDirectory: URL, port: UInt16) throws {
+    private static func installClineHooks(
+        homeDirectory: URL,
+        port: UInt16,
+        pythonPath: String
+    ) throws {
         let fileManager = FileManager.default
+        let scriptPath = sharedScriptURL(homeDirectory: homeDirectory).path
         for event in clineEvents {
             let url = clineScriptURL(homeDirectory: homeDirectory, event: event)
             if fileManager.fileExists(atPath: url.path) {
@@ -669,19 +822,35 @@ public enum HookInstaller {
                 guard existing?.contains(clineManagedMarker) == true else { continue }
             }
             try writeFile(
-                Data(clineScriptSource(event: event, port: port).utf8),
+                Data(clineScriptSource(
+                    event: event,
+                    port: port,
+                    pythonPath: pythonPath,
+                    scriptPath: scriptPath
+                ).utf8),
                 to: url,
                 permissions: 0o755
             )
         }
     }
 
-    private static func clineScriptSource(event: String, port: UInt16) -> String {
-        """
+    private static func clineScriptSource(
+        event: String,
+        port: UInt16,
+        pythonPath: String,
+        scriptPath: String
+    ) -> String {
+        let command = hookCommand(
+            agent: "cline",
+            event: event,
+            port: port,
+            pythonPath: pythonPath,
+            scriptPath: scriptPath
+        )
+        return """
         #!/bin/sh
         # serein-bar-managed — auto-generated by SereinBar. Do not edit manually.
-        export SEREIN_HOOK_PORT=\(port)
-        exec python3 "$HOME/.config/serein-bar/report_status.py" --agent cline --event \(event)
+        exec \(command)
         """
     }
 
@@ -824,7 +993,11 @@ public enum HookInstaller {
             )
         case .droid:
             try removeManagedHooks(
-                from: configURL(for: .droid, homeDirectory: homeDirectory)
+                from: configURL(for: .droid, homeDirectory: homeDirectory),
+                layout: .topLevelEventMap
+            )
+            try removeManagedHooks(
+                from: homeDirectory.appendingPathComponent(".factory/settings.json")
             )
         }
     }
@@ -835,8 +1008,18 @@ public enum HookInstaller {
     private enum HookEntryStyle {
         /// Claude Code style: `{ "hooks": [ { "type": "command", "command": ... } ] }`.
         case grouped
-        /// Cursor / Windsurf style: `{ "type": "command", "command": ... }`.
-        case direct
+        /// Gemini CLI style: grouped entry with name/timeout and tool matchers.
+        case gemini
+        /// Cursor style: flat `{ "command": ... }` entry (no `type` field).
+        case cursor
+        /// Windsurf style: flat `{ "command": ..., "show_output": false }` entry.
+        case windsurf
+    }
+
+    /// Whether events live under a top-level `"hooks"` object or directly at the root.
+    private enum HookFileLayout {
+        case hooksObject
+        case topLevelEventMap
     }
 
     private static func mergeHooks(
@@ -844,8 +1027,12 @@ public enum HookInstaller {
         events: [String],
         agent: String,
         port: UInt16,
+        homeDirectory: URL,
+        pythonPath: String,
         entryStyle: HookEntryStyle = .grouped,
-        ensureVersion: Int? = nil
+        layout: HookFileLayout = .hooksObject,
+        ensureVersion: Int? = nil,
+        rootMutator: ((inout [String: Any]) -> Void)? = nil
     ) throws {
         let fileManager = FileManager.default
         var root: [String: Any]
@@ -863,45 +1050,126 @@ public enum HookInstaller {
             root = [:]
         }
 
-        var hooks: [String: Any]
-        if let existing = root["hooks"] {
-            guard let dictionary = existing as? [String: Any] else {
-                throw HookInstallerError.invalidJSON("\(url.path) 中的 hooks 字段不是 JSON 对象")
-            }
-            hooks = dictionary
-        } else {
-            hooks = [:]
+        let scriptPath = sharedScriptURL(homeDirectory: homeDirectory).path
+
+        func buildEntry(for event: String) -> [String: Any] {
+            let command = hookCommand(
+                agent: agent,
+                event: event,
+                port: port,
+                pythonPath: pythonPath,
+                scriptPath: scriptPath
+            )
+            return hookEntry(style: entryStyle, command: command, event: event)
         }
 
-        for event in events {
-            var entries: [Any]
-            if let existing = hooks[event] {
-                guard let array = existing as? [Any] else {
-                    throw HookInstallerError.invalidJSON("\(url.path) 中 \(event) 的 Hook 配置不是数组")
+        switch layout {
+        case .hooksObject:
+            var hooks: [String: Any]
+            if let existing = root["hooks"] {
+                guard let dictionary = existing as? [String: Any] else {
+                    throw HookInstallerError.invalidJSON("\(url.path) 中的 hooks 字段不是 JSON 对象")
                 }
-                entries = array.filter { !isManagedHookEntry($0) }
+                hooks = dictionary
             } else {
-                entries = []
+                hooks = [:]
             }
 
-            let command = hookCommand(agent: agent, event: event, port: port)
-            switch entryStyle {
-            case .grouped:
-                entries.append(["hooks": [["type": "command", "command": command]]] as [String: Any])
-            case .direct:
-                entries.append(["type": "command", "command": command] as [String: Any])
+            // Prune SereinBar-managed entries from every existing event so renamed
+            // or removed events never linger in the config file.
+            for event in Array(hooks.keys) {
+                guard let value = hooks[event], let array = value as? [Any] else { continue }
+                let filtered = array.filter { !isManagedHookEntry($0) }
+                if filtered.isEmpty {
+                    hooks.removeValue(forKey: event)
+                } else {
+                    hooks[event] = filtered
+                }
             }
-            hooks[event] = entries
+
+            for event in events {
+                var entries: [Any]
+                if let existing = hooks[event] {
+                    guard let array = existing as? [Any] else {
+                        throw HookInstallerError.invalidJSON("\(url.path) 中 \(event) 的 Hook 配置不是数组")
+                    }
+                    entries = array
+                } else {
+                    entries = []
+                }
+                entries.append(buildEntry(for: event))
+                hooks[event] = entries
+            }
+
+            root["hooks"] = hooks
+
+        case .topLevelEventMap:
+            for event in Array(root.keys) {
+                guard let value = root[event], let array = value as? [Any] else { continue }
+                let filtered = array.filter { !isManagedHookEntry($0) }
+                if filtered.isEmpty {
+                    root.removeValue(forKey: event)
+                } else {
+                    root[event] = filtered
+                }
+            }
+
+            for event in events {
+                var entries: [Any]
+                if let existing = root[event] {
+                    guard let array = existing as? [Any] else {
+                        throw HookInstallerError.invalidJSON("\(url.path) 中 \(event) 的 Hook 配置不是数组")
+                    }
+                    entries = array
+                } else {
+                    entries = []
+                }
+                entries.append(buildEntry(for: event))
+                root[event] = entries
+            }
         }
 
         if let ensureVersion, root["version"] == nil {
             root["version"] = ensureVersion
         }
-        root["hooks"] = hooks
+        if let rootMutator {
+            rootMutator(&root)
+        }
         try writeJSONObject(root, to: url, permissions: preservedPermissions)
     }
 
-    private static func removeManagedHooks(from url: URL) throws {
+    private static func hookEntry(
+        style: HookEntryStyle,
+        command: String,
+        event: String
+    ) -> [String: Any] {
+        switch style {
+        case .grouped:
+            let hook: [String: Any] = ["type": "command", "command": command]
+            return ["hooks": [hook] as Any]
+        case .gemini:
+            let hook: [String: Any] = [
+                "type": "command",
+                "command": command,
+                "name": "serein-bar-\(event)",
+                "timeout": 5000
+            ]
+            var group: [String: Any] = ["hooks": [hook] as Any]
+            if event == "BeforeTool" || event == "AfterTool" {
+                group["matcher"] = ".*"
+            }
+            return group
+        case .cursor:
+            return ["command": command]
+        case .windsurf:
+            return ["command": command, "show_output": false]
+        }
+    }
+
+    private static func removeManagedHooks(
+        from url: URL,
+        layout: HookFileLayout = .hooksObject
+    ) throws {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: url.path) else { return }
 
@@ -912,28 +1180,48 @@ public enum HookInstaller {
             throw HookInstallerError.ioFailed("无法读取 \(url.path)：\(error.localizedDescription)")
         }
         var root = try parseJSONObject(data, path: url.path)
-        guard let existing = root["hooks"], let hooks = existing as? [String: Any] else { return }
-
         var changed = false
-        var newHooks: [String: Any] = [:]
-        for (event, value) in hooks {
-            if let entries = value as? [Any] {
-                let filtered = entries.filter { !isManagedHookEntry($0) }
-                if filtered.count != entries.count { changed = true }
-                if !filtered.isEmpty {
-                    newHooks[event] = filtered
-                }
-            } else {
-                newHooks[event] = value
-            }
-        }
-        guard changed else { return }
 
-        if newHooks.isEmpty {
-            root.removeValue(forKey: "hooks")
-        } else {
-            root["hooks"] = newHooks
+        switch layout {
+        case .hooksObject:
+            guard let existing = root["hooks"], let hooks = existing as? [String: Any] else { return }
+            var newHooks: [String: Any] = [:]
+            for (event, value) in hooks {
+                if let entries = value as? [Any] {
+                    let filtered = entries.filter { !isManagedHookEntry($0) }
+                    if filtered.count != entries.count { changed = true }
+                    if !filtered.isEmpty {
+                        newHooks[event] = filtered
+                    }
+                } else {
+                    newHooks[event] = value
+                }
+            }
+            guard changed else { return }
+
+            if newHooks.isEmpty {
+                root.removeValue(forKey: "hooks")
+            } else {
+                root["hooks"] = newHooks
+            }
+
+        case .topLevelEventMap:
+            var newRoot: [String: Any] = [:]
+            for (event, value) in root {
+                if let entries = value as? [Any] {
+                    let filtered = entries.filter { !isManagedHookEntry($0) }
+                    if filtered.count != entries.count { changed = true }
+                    if !filtered.isEmpty {
+                        newRoot[event] = filtered
+                    }
+                } else {
+                    newRoot[event] = value
+                }
+            }
+            guard changed else { return }
+            root = newRoot
         }
+
         try writeJSONObject(
             root,
             to: url,
@@ -941,8 +1229,21 @@ public enum HookInstaller {
         )
     }
 
-    private static func hookCommand(agent: String, event: String, port: UInt16) -> String {
-        "SEREIN_HOOK_PORT=\(port) python3 ~/.config/serein-bar/report_status.py --agent \(agent) --event \(event)"
+    private static func hookCommand(
+        agent: String,
+        event: String,
+        port: UInt16,
+        pythonPath: String,
+        scriptPath: String
+    ) -> String {
+        let quotedScript = quoteIfNeeded(scriptPath)
+        return "\(pythonPath) \(quotedScript) --port \(port) --agent \(agent) --event \(event)"
+    }
+
+    private static func quoteIfNeeded(_ value: String) -> String {
+        guard value.contains(where: { $0.isWhitespace }) else { return value }
+        let escaped = value.replacingOccurrences(of: "'", with: "'\\''")
+        return "'\(escaped)'"
     }
 
     // MARK: - Managed hook detection
@@ -979,6 +1280,215 @@ public enum HookInstaller {
 
     private static func isManagedCommand(_ command: String) -> Bool {
         managedCommandMarkers.contains { command.contains($0) }
+    }
+
+    // MARK: - Codex hook trust inspection & Terminal launcher
+
+    /// Read-only inspection of `~/.codex/config.toml` to check whether every SereinBar-managed
+    /// hook entry in `~/.codex/hooks.json` already has a persisted `trusted_hash` recorded by Codex.
+    public static func codexHooksNeedTrust(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        let hooksURL = configURL(for: .codex, homeDirectory: homeDirectory)
+        guard let hooksData = try? Data(contentsOf: hooksURL),
+              let root = try? JSONSerialization.jsonObject(with: hooksData) as? [String: Any],
+              let hooksDict = root["hooks"] as? [String: Any] else {
+            return false
+        }
+
+        var requiredKeys: Set<String> = []
+        for (eventName, rawEntries) in hooksDict {
+            guard let entries = rawEntries as? [[String: Any]] else { continue }
+            let snakeEvent = pascalToSnakeCase(eventName)
+            for (entryIndex, entry) in entries.enumerated() {
+                if let innerHooks = entry["hooks"] as? [[String: Any]] {
+                    for (hookIndex, hook) in innerHooks.enumerated() {
+                        if let command = hook["command"] as? String, isManagedCommand(command) {
+                            requiredKeys.insert(":\(snakeEvent):\(entryIndex):\(hookIndex)")
+                        }
+                    }
+                } else if let command = entry["command"] as? String, isManagedCommand(command) {
+                    requiredKeys.insert(":\(snakeEvent):\(entryIndex):0")
+                }
+            }
+        }
+        guard !requiredKeys.isEmpty else { return false }
+
+        let configTOMLURL = homeDirectory.appendingPathComponent(".codex/config.toml")
+        guard let toml = try? String(contentsOf: configTOMLURL, encoding: .utf8) else {
+            return true
+        }
+
+        let validPrefixes = Set([
+            hooksURL.path,
+            hooksURL.resolvingSymlinksInPath().path
+        ])
+
+        var trustedKeys: Set<String> = []
+        var currentSuffix: String?
+
+        for rawLine in toml.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+
+            if line.hasPrefix("[") {
+                currentSuffix = nil
+                let headerPrefix = "[hooks.state.\""
+                let headerSuffix = "\"]"
+                if line.hasPrefix(headerPrefix), line.hasSuffix(headerSuffix) {
+                    let start = line.index(line.startIndex, offsetBy: headerPrefix.count)
+                    let end = line.index(line.endIndex, offsetBy: -headerSuffix.count)
+                    if start < end {
+                        let fullKey = String(line[start..<end])
+                        for prefix in validPrefixes where fullKey.hasPrefix(prefix + ":") {
+                            currentSuffix = String(fullKey.dropFirst(prefix.count))
+                            break
+                        }
+                    }
+                }
+                continue
+            }
+
+            if let activeSuffix = currentSuffix,
+               line.hasPrefix("trusted_hash"),
+               let eqIndex = line.firstIndex(of: "=") {
+                let value = line[line.index(after: eqIndex)...]
+                    .trimmingCharacters(in: .whitespaces)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                if value.hasPrefix("sha256:"), value.count > "sha256:".count {
+                    trustedKeys.insert(activeSuffix)
+                }
+            }
+        }
+
+        let allTrusted = requiredKeys.isSubset(of: trustedKeys)
+        if !allTrusted { return true }
+        // If hooks.json was rewritten after the persisted trust hashes were recorded,
+        // Codex's stored hashes are stale and the new hooks require fresh approval.
+        if let hooksDate = modificationDate(of: hooksURL),
+           let configDate = modificationDate(of: configTOMLURL),
+           hooksDate > configDate.addingTimeInterval(2) {
+            return true
+        }
+        return false
+    }
+
+    private static func modificationDate(of url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    /// Inspects `~/.codex/config.toml` for a `[features]` switch that disables hooks.
+    private static func codexHooksDisabled(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        let url = homeDirectory.appendingPathComponent(".codex/config.toml")
+        guard let toml = try? String(contentsOf: url, encoding: .utf8) else { return false }
+        var inFeatures = false
+        for rawLine in toml.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            if line.hasPrefix("[") {
+                let rawHeader = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+                    .first.map(String.init) ?? line
+                let header = rawHeader.trimmingCharacters(in: .whitespaces)
+                if header.hasPrefix("[") && header.hasSuffix("]") && !header.hasPrefix("[[") {
+                    let section = String(header.dropFirst().dropLast())
+                        .trimmingCharacters(in: .whitespaces)
+                    inFeatures = (section == "features")
+                } else {
+                    inFeatures = false
+                }
+                continue
+            }
+            let content = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+                .first.map(String.init) ?? line
+            let parts = content.split(separator: "=", maxSplits: 1)
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2 else { continue }
+            let key = parts[0]
+            let value = parts[1]
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                .lowercased()
+            let relevantKey: Bool
+            if inFeatures {
+                relevantKey = (key == "hooks" || key == "codex_hooks")
+            } else {
+                relevantKey = (key == "features.hooks" || key == "features.codex_hooks")
+            }
+            if relevantKey && value == "false" {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func jsonObject(at url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let dictionary = object as? [String: Any] else {
+            return nil
+        }
+        return dictionary
+    }
+
+    private static func hasDisableAllHooks(at url: URL) -> Bool {
+        guard let root = jsonObject(at: url) else { return false }
+        return (root["disableAllHooks"] as? Bool) == true
+    }
+
+    private static func geminiHooksDisabled(at url: URL) -> Bool {
+        guard let root = jsonObject(at: url),
+              let hooksConfig = root["hooksConfig"] as? [String: Any],
+              let enabled = hooksConfig["enabled"] as? Bool else {
+            return false
+        }
+        return !enabled
+    }
+
+    /// Writes a zero-TCC `.command` launcher script that opens an interactive `codex` TUI session
+    /// so the user can approve Codex's official hook-trust prompt in one click.
+    public static func prepareCodexTrustCommandScript(
+        in directory: URL = FileManager.default.temporaryDirectory
+    ) throws -> URL {
+        let scriptURL = directory.appendingPathComponent("serein-codex-trust.command")
+        let script = """
+        #!/bin/zsh
+        clear
+        echo "======================================================"
+        echo "  SereinBar · Codex Hook 首次信任授权"
+        echo "======================================================"
+        echo "1. 请在下方 Codex 弹出的 Hook 信任提示中选择确认/允许。"
+        echo "2. 授权完成后按 Ctrl+C 退出终端里的 Codex 即可。"
+        echo "3. 若你正在使用 Codex 桌面应用，请重启一次 Codex 桌面应用使其加载新配置。"
+        echo ""
+        if command -v codex >/dev/null 2>&1; then
+            codex
+        elif [ -x "/opt/homebrew/bin/codex" ]; then
+            /opt/homebrew/bin/codex
+        elif [ -x "/usr/local/bin/codex" ]; then
+            /usr/local/bin/codex
+        elif [ -x "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex" ]; then
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+        else
+            echo "未找到 codex 命令，请确认已安装 Codex CLI。"
+            read -k 1 "?按任意键关闭..."
+        fi
+        """
+        try writeFile(Data(script.utf8), to: scriptURL, permissions: 0o755)
+        return scriptURL
+    }
+
+    private static func pascalToSnakeCase(_ input: String) -> String {
+        var result = ""
+        for (index, char) in input.enumerated() {
+            if char.isUppercase {
+                if index > 0 { result.append("_") }
+                result.append(char.lowercased())
+            } else {
+                result.append(char)
+            }
+        }
+        return result
     }
 
     // MARK: - JSON helpers

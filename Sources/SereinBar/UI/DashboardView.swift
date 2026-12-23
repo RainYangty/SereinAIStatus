@@ -325,6 +325,8 @@ public struct DashboardView: View {
     private func hookTargetRow(_ target: HookTarget) -> some View {
         let status = appState.hookStatuses[target]
         let installed = status?.installed ?? false
+        let needsTrust = installed && (status?.needsTrust ?? false)
+        let hasWarning = installed && (status?.warningLabel != nil)
 
         return HStack(spacing: 8) {
             AgentBrandIcon(kind: target.agentKind, size: 17)
@@ -338,14 +340,42 @@ public struct DashboardView: View {
 
             HStack(spacing: 4) {
                 Circle()
-                    .fill(installed ? Color(hex: "#22C55E") : Color.secondary.opacity(0.5))
+                    .fill(
+                        hasWarning
+                            ? Color(hex: "#FF9F0A")
+                            : (installed ? Color(hex: "#22C55E") : Color.secondary.opacity(0.5))
+                    )
                     .frame(width: 5, height: 5)
-                Text(installed ? "已接入" : "未接入")
+                Text(
+                    hasWarning
+                        ? (status?.warningLabel ?? "待信任")
+                        : (installed ? "已接入" : "未接入")
+                )
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .fixedSize()
             }
-            .help(status?.configPath ?? target.displayName)
+            .help(status?.warningDetail ?? (needsTrust ? "Codex Hook 尚未在终端完成首次信任授权" : (status?.configPath ?? target.displayName)))
+
+            if needsTrust {
+                Button {
+                    appState.launchCodexTrustInTerminal()
+                } label: {
+                    Text("终端授权")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.20)))
+                        .overlay(
+                            Capsule().strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 0.8)
+                        )
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("打开终端运行 codex 以确认首次 Hook 信任")
+            }
 
             Button {
                 appState.installHook(for: target)

@@ -41,7 +41,7 @@ final class HookInstallerTests: XCTestCase {
     /// Creates minimal local presence markers so every hook target is detected.
     private func markAllTargetsDetected(in home: URL) throws {
         for relativePath in [
-            ".gemini/config",
+            ".antigravity",
             ".claude",
             ".codex",
             ".config/opencode",
@@ -210,8 +210,10 @@ final class HookInstallerTests: XCTestCase {
                 let allCommands = managed.flatMap { commands(in: $0) }
                 XCTAssertTrue(allCommands.contains {
                     $0.contains("serein-bar/report_status.py")
+                        && $0.contains("--port 47321")
                         && $0.contains("--agent claudeCode")
                         && $0.contains("--event \(event)")
+                        && !$0.contains("SEREIN_HOOK_PORT=")
                 })
             }
 
@@ -326,9 +328,10 @@ final class HookInstallerTests: XCTestCase {
                 XCTAssertEqual(managed.count, 1, "Duplicate or missing hook for \(event)")
                 let allCommands = managed.flatMap { commands(in: $0) }
                 XCTAssertTrue(allCommands.contains {
-                    $0.contains("SEREIN_HOOK_PORT=\(port)")
+                    $0.contains("--port \(port)")
                         && $0.contains("--agent codex")
                         && $0.contains("--event \(event)")
+                        && !$0.contains("SEREIN_HOOK_PORT=")
                 })
             }
             let sessionCommands = entries(hooks, event: "SessionStart").flatMap { commands(in: $0) }
@@ -373,7 +376,7 @@ final class HookInstallerTests: XCTestCase {
             (.cursor, ".cursor/hooks.json"),
             (.windsurf, ".codeium/windsurf/hooks.json"),
             (.qwenCode, ".qwen/settings.json"),
-            (.droid, ".factory/settings.json")
+            (.droid, ".factory/hooks.json")
         ]
 
         for (target, relativePath) in cases {
@@ -566,7 +569,6 @@ final class HookInstallerTests: XCTestCase {
         let appsDir = try makeEmptyApplications()
         let appBundles: [(HookTarget, String)] = [
             (.antigravity, "Antigravity"),
-            (.claudeCode, "Claude"),
             (.codex, "Codex"),
             (.opencode, "OpenCode"),
             (.cursor, "Cursor"),
@@ -587,6 +589,76 @@ final class HookInstallerTests: XCTestCase {
                 "\(target) should be detected via \(app).app"
             )
         }
+        // Chat-only Claude Desktop does not run Claude Code hooks.
+        XCTAssertFalse(HookInstaller.isDetected(
+            target: .claudeCode,
+            homeDirectory: appsHome,
+            applicationsDirectory: appsDir,
+            executableSearchPaths: []
+        ))
+        try fileManager.createDirectory(
+            at: appsDir.appendingPathComponent("Claude.app"),
+            withIntermediateDirectories: true
+        )
+        XCTAssertFalse(HookInstaller.isDetected(
+            target: .claudeCode,
+            homeDirectory: appsHome,
+            applicationsDirectory: appsDir,
+            executableSearchPaths: []
+        ))
+
+        // Codex CLI bundled inside ChatGPT.app.
+        let chatGPTApps = try makeEmptyApplications()
+        let codexCLI = chatGPTApps.appendingPathComponent(
+            "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app",
+            isDirectory: true
+        )
+        try fileManager.createDirectory(at: codexCLI, withIntermediateDirectories: true)
+        XCTAssertTrue(HookInstaller.isDetected(
+            target: .codex,
+            homeDirectory: try makeTempHome(),
+            applicationsDirectory: chatGPTApps,
+            executableSearchPaths: []
+        ))
+
+        // Antigravity plugin directory (but not the bare .gemini/config folder).
+        let agHome = try makeTempHome()
+        let emptyAgApps = try makeEmptyApplications()
+        try fileManager.createDirectory(
+            at: agHome.appendingPathComponent(".gemini/config"),
+            withIntermediateDirectories: true
+        )
+        XCTAssertFalse(HookInstaller.isDetected(
+            target: .antigravity,
+            homeDirectory: agHome,
+            applicationsDirectory: emptyAgApps,
+            executableSearchPaths: []
+        ))
+        try fileManager.createDirectory(
+            at: agHome.appendingPathComponent(".gemini/config/plugins"),
+            withIntermediateDirectories: true
+        )
+        XCTAssertTrue(HookInstaller.isDetected(
+            target: .antigravity,
+            homeDirectory: agHome,
+            applicationsDirectory: emptyAgApps,
+            executableSearchPaths: []
+        ))
+
+        // Cline's VS Code extension globalStorage.
+        let vscodeHome = try makeTempHome()
+        try fileManager.createDirectory(
+            at: vscodeHome.appendingPathComponent(
+                "Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev"
+            ),
+            withIntermediateDirectories: true
+        )
+        XCTAssertTrue(HookInstaller.isDetected(
+            target: .cline,
+            homeDirectory: vscodeHome,
+            applicationsDirectory: try makeEmptyApplications(),
+            executableSearchPaths: []
+        ))
 
         // 3. CLI binaries on the lookup paths.
         let binHome = try makeTempHome()
@@ -686,10 +758,16 @@ final class HookInstallerTests: XCTestCase {
             "AbortController",
             "session.status", "session.idle", "session.error",
             "tool.execute.before", "tool.execute.after",
-            "permission.asked", "permission.updated"
+            "permission.asked", "permission.updated", "permission.replied",
+            "\"permission.ask\"",
+            "void postSereinBarEvent",
+            "error?.data?.message",
+            "worktree !== \"/\"",
+            "} finally {"
         ] {
             XCTAssertTrue(source.contains(needle), "OpenCode plugin missing \(needle)")
         }
+        XCTAssertFalse(source.contains("output.status"))
 
         let status = HookInstaller.status(for: .opencode, homeDirectory: home)
         XCTAssertTrue(status.installed)
@@ -723,17 +801,24 @@ final class HookInstallerTests: XCTestCase {
         try HookInstaller.install(target: .cursor, homeDirectory: home, pluginSourceDirectory: pluginSource)
         XCTAssertTrue(HookInstaller.status(for: .cursor, homeDirectory: home).installed)
 
-        let expectedEvents = ["beforeSubmitPrompt", "preToolUse", "postToolUse", "stop"]
+        let expectedEvents = [
+            "sessionStart", "beforeSubmitPrompt", "beforeShellExecution", "afterShellExecution",
+            "beforeMCPExecution", "afterMCPExecution", "beforeReadFile", "afterFileEdit",
+            "stop", "sessionEnd"
+        ]
         func verify(_ root: [String: Any]) throws {
             XCTAssertEqual(root["version"] as? Int, 1)
             let hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
             for event in expectedEvents {
                 let managed = managedEntries(hooks, event: event)
                 XCTAssertEqual(managed.count, 1, "Duplicate or missing hook for \(event)")
+                XCTAssertNil(managed.first?["type"], "Cursor entries must not use a type field")
                 XCTAssertTrue(managed.flatMap { commands(in: $0) }.contains {
                     $0.contains("serein-bar/report_status.py")
+                        && $0.contains("--port 47321")
                         && $0.contains("--agent cursor")
                         && $0.contains("--event \(event)")
+                        && !$0.contains("SEREIN_HOOK_PORT=")
                 })
             }
             // Existing user hooks survive.
@@ -742,6 +827,7 @@ final class HookInstallerTests: XCTestCase {
             XCTAssertEqual(entries(hooks, event: "beforeSubmitPrompt").count, 2)
             let editCommands = entries(hooks, event: "afterFileEdit").flatMap { commands(in: $0) }
             XCTAssertTrue(editCommands.contains { $0.contains("format.sh") })
+            XCTAssertEqual(entries(hooks, event: "afterFileEdit").count, 2)
         }
 
         try verify(try readJSON(hooksURL))
@@ -758,11 +844,49 @@ final class HookInstallerTests: XCTestCase {
         XCTAssertTrue(entries(hooksAfter, event: "beforeSubmitPrompt")
             .flatMap { commands(in: $0) }
             .contains { $0.contains("user-hook.sh") })
-        XCTAssertNotNil(hooksAfter["afterFileEdit"])
-        for event in expectedEvents where event != "beforeSubmitPrompt" {
+        XCTAssertEqual(entries(hooksAfter, event: "afterFileEdit").count, 1)
+        XCTAssertTrue(entries(hooksAfter, event: "afterFileEdit")
+            .flatMap { commands(in: $0) }
+            .contains { $0.contains("format.sh") })
+        for event in expectedEvents where event != "beforeSubmitPrompt" && event != "afterFileEdit" {
             XCTAssertNil(hooksAfter[event], "\(event) should be cleaned up")
         }
         XCTAssertFalse(HookInstaller.status(for: .cursor, homeDirectory: home).installed)
+    }
+
+    func testCursorReinstallPrunesLegacySereinBarEvents() throws {
+        let home = try makeTempHome()
+        let hooksURL = home.appendingPathComponent(".cursor/hooks.json")
+        let existing = """
+        {
+          "version": 1,
+          "hooks": {
+            "preToolUse": [
+              { "command": "/usr/bin/python3 ~/.config/serein-bar/report_status.py --agent cursor --event preToolUse" }
+            ],
+            "postToolUse": [
+              { "command": "/usr/bin/python3 ~/.config/serein-bar/report_status.py --agent cursor --event postToolUse" },
+              { "command": "./scripts/user-post.sh" }
+            ]
+          }
+        }
+        """
+        try write(existing, to: hooksURL)
+
+        try HookInstaller.install(target: .cursor, homeDirectory: home, pluginSourceDirectory: pluginSource)
+        let hooks = try XCTUnwrap(try readJSON(hooksURL)["hooks"] as? [String: Any])
+        XCTAssertNil(hooks["preToolUse"], "Legacy managed event must be pruned")
+        XCTAssertEqual(entries(hooks, event: "postToolUse").count, 1)
+        XCTAssertTrue(entries(hooks, event: "postToolUse")
+            .flatMap { commands(in: $0) }
+            .contains { $0.contains("user-post.sh") })
+        for event in [
+            "sessionStart", "beforeSubmitPrompt", "beforeShellExecution", "afterShellExecution",
+            "beforeMCPExecution", "afterMCPExecution", "beforeReadFile", "afterFileEdit",
+            "stop", "sessionEnd"
+        ] {
+            XCTAssertEqual(managedEntries(hooks, event: event).count, 1, event)
+        }
     }
 
     func testCursorAddsVersionWhenMissing() throws {
@@ -782,6 +906,7 @@ final class HookInstallerTests: XCTestCase {
         let existing = """
         {
           "theme": "GitHub",
+          "hooksConfig": { "enabled": false, "keep": true },
           "hooks": {
             "BeforeTool": [
               { "hooks": [ { "type": "command", "command": "python3 ~/.gemini/user_hook.py" } ] }
@@ -800,13 +925,31 @@ final class HookInstallerTests: XCTestCase {
         ]
         func verify(_ root: [String: Any]) throws {
             XCTAssertEqual(root["theme"] as? String, "GitHub")
+            let hooksConfig = try XCTUnwrap(root["hooksConfig"] as? [String: Any])
+            XCTAssertEqual(hooksConfig["enabled"] as? Bool, true)
+            XCTAssertEqual(hooksConfig["keep"] as? Bool, true)
             let hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
             for event in expectedEvents {
                 let managed = managedEntries(hooks, event: event)
                 XCTAssertEqual(managed.count, 1, "Duplicate or missing hook for \(event)")
                 XCTAssertTrue(managed.flatMap { commands(in: $0) }.contains {
-                    $0.contains("--agent geminiCLI") && $0.contains("--event \(event)")
+                    $0.contains("--agent geminiCLI")
+                        && $0.contains("--port 47321")
+                        && $0.contains("--event \(event)")
+                        && !$0.contains("SEREIN_HOOK_PORT=")
                 })
+                let hookDict = try XCTUnwrap(
+                    ((managed.first?["hooks"] as? [Any])?.first as? [String: Any]),
+                    "Missing inner hook for \(event)"
+                )
+                XCTAssertEqual(hookDict["type"] as? String, "command", event)
+                XCTAssertEqual(hookDict["name"] as? String, "serein-bar-\(event)", event)
+                XCTAssertEqual(hookDict["timeout"] as? Int, 5000, event)
+                if event == "BeforeTool" || event == "AfterTool" {
+                    XCTAssertEqual(managed.first?["matcher"] as? String, ".*", event)
+                } else {
+                    XCTAssertNil(managed.first?["matcher"], event)
+                }
             }
             let beforeTool = entries(hooks, event: "BeforeTool").flatMap { commands(in: $0) }
             XCTAssertTrue(beforeTool.contains { $0.contains("user_hook.py") })
@@ -849,13 +992,18 @@ final class HookInstallerTests: XCTestCase {
         // User-authored script is never overwritten.
         XCTAssertEqual(try String(contentsOf: userScript, encoding: .utf8), userContent)
 
-        for event in ["PreToolUse", "PostToolUse", "TaskComplete"] {
+        let managedEvents = [
+            "TaskResume", "PreToolUse", "PostToolUse", "TaskComplete", "TaskCancel"
+        ]
+        for event in managedEvents {
             let url = hooksDir.appendingPathComponent(event)
             let content = try String(contentsOf: url, encoding: .utf8)
             XCTAssertTrue(content.contains("# serein-bar-managed"), event)
             XCTAssertTrue(content.contains("--agent cline"), event)
             XCTAssertTrue(content.contains("--event \(event)"), event)
+            XCTAssertTrue(content.contains("--port 47321"), event)
             XCTAssertTrue(content.contains("report_status.py"), event)
+            XCTAssertFalse(content.contains("SEREIN_HOOK_PORT="), event)
             XCTAssertEqual(try permissions(of: url), 0o755, event)
         }
 
@@ -866,7 +1014,7 @@ final class HookInstallerTests: XCTestCase {
         try HookInstaller.uninstall(target: .cline, homeDirectory: home)
         XCTAssertTrue(fileManager.fileExists(atPath: userScript.path), "User script must survive uninstall")
         XCTAssertEqual(try String(contentsOf: userScript, encoding: .utf8), userContent)
-        for event in ["PreToolUse", "PostToolUse", "TaskComplete"] {
+        for event in managedEvents {
             XCTAssertFalse(
                 fileManager.fileExists(atPath: hooksDir.appendingPathComponent(event).path),
                 "\(event) should be removed"
@@ -895,11 +1043,14 @@ final class HookInstallerTests: XCTestCase {
         for event in ["sessionStart", "userPromptSubmitted", "preToolUse", "postToolUse", "sessionEnd"] {
             let managed = managedEntries(hooks, event: event)
             XCTAssertEqual(managed.count, 1, event)
-            XCTAssertTrue(managed.flatMap { commands(in: $0) }.contains {
-                $0.contains("SEREIN_HOOK_PORT=49001")
-                    && $0.contains("--agent copilot")
-                    && $0.contains("--event \(event)")
-            }, event)
+            let entry = try XCTUnwrap(managed.first)
+            XCTAssertEqual(entry["type"] as? String, "command", event)
+            let command = try XCTUnwrap(entry["command"] as? String, event)
+            XCTAssertEqual(entry["bash"] as? String, command, event)
+            XCTAssertTrue(command.contains("--port 49001"), event)
+            XCTAssertTrue(command.contains("--agent copilot"), event)
+            XCTAssertTrue(command.contains("--event \(event)"), event)
+            XCTAssertFalse(command.contains("SEREIN_HOOK_PORT="), event)
         }
 
         try HookInstaller.uninstall(target: .copilot, homeDirectory: home)
@@ -908,7 +1059,7 @@ final class HookInstallerTests: XCTestCase {
     }
 
     func testWindsurfQwenAndDroidMergeAndUninstall() throws {
-        // Windsurf uses direct-style hook entries.
+        // Windsurf uses flat direct-style hook entries with show_output.
         let windsurfHome = try makeTempHome()
         let windsurfURL = windsurfHome.appendingPathComponent(".codeium/windsurf/hooks.json")
         try write(#"{"hooks":{"pre_user_prompt":[{"command":"./user.sh"}]}}"#, to: windsurfURL)
@@ -925,8 +1076,13 @@ final class HookInstallerTests: XCTestCase {
             for event in expectedWindsurfEvents {
                 let managed = managedEntries(hooks, event: event)
                 XCTAssertEqual(managed.count, 1, event)
+                XCTAssertNil(managed.first?["type"], "Windsurf entries must not use a type field")
+                XCTAssertEqual(managed.first?["show_output"] as? Bool, false, event)
                 XCTAssertTrue(managed.flatMap { commands(in: $0) }.contains {
-                    $0.contains("--agent windsurf") && $0.contains("--event \(event)")
+                    $0.contains("--agent windsurf")
+                        && $0.contains("--port 47321")
+                        && $0.contains("--event \(event)")
+                        && !$0.contains("SEREIN_HOOK_PORT=")
                 }, event)
             }
             let prompt = entries(hooks, event: "pre_user_prompt").flatMap { commands(in: $0) }
@@ -947,35 +1103,103 @@ final class HookInstallerTests: XCTestCase {
         XCTAssertNil(windsurfHooksAfter["pre_run_command"])
         XCTAssertFalse(HookInstaller.status(for: .windsurf, homeDirectory: windsurfHome).installed)
 
-        // Qwen Code & Droid merge Claude-style hooks into their settings files.
-        for (target, relativePath, agent) in [
-            (HookTarget.qwenCode, ".qwen/settings.json", "qwenCode"),
-            (HookTarget.droid, ".factory/settings.json", "droid")
-        ] {
-            let home = try makeTempHome()
-            let url = home.appendingPathComponent(relativePath)
-            try write(#"{"preserve": true}"#, to: url)
+        // Qwen Code merges Claude-style hooks into its settings file (6 events).
+        let qwenHome = try makeTempHome()
+        let qwenURL = qwenHome.appendingPathComponent(".qwen/settings.json")
+        try write(#"{"preserve": true}"#, to: qwenURL)
 
-            try HookInstaller.install(target: target, homeDirectory: home, pluginSourceDirectory: pluginSource)
-            XCTAssertTrue(HookInstaller.status(for: target, homeDirectory: home).installed)
+        try HookInstaller.install(target: .qwenCode, homeDirectory: qwenHome, pluginSourceDirectory: pluginSource)
+        XCTAssertTrue(HookInstaller.status(for: .qwenCode, homeDirectory: qwenHome).installed)
 
-            let root = try readJSON(url)
-            XCTAssertEqual(root["preserve"] as? Bool, true)
-            let hooks = try XCTUnwrap(root["hooks"] as? [String: Any])
-            for event in ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] {
-                let managed = managedEntries(hooks, event: event)
-                XCTAssertEqual(managed.count, 1, "\(target) \(event)")
-                XCTAssertTrue(managed.flatMap { commands(in: $0) }.contains {
-                    $0.contains("--agent \(agent)") && $0.contains("--event \(event)")
-                }, "\(target) \(event)")
-            }
-
-            try HookInstaller.uninstall(target: target, homeDirectory: home)
-            let after = try readJSON(url)
-            XCTAssertEqual(after["preserve"] as? Bool, true)
-            XCTAssertNil(after["hooks"])
-            XCTAssertFalse(HookInstaller.status(for: target, homeDirectory: home).installed)
+        let qwenExpectedEvents = [
+            "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"
+        ]
+        let qwenRoot = try readJSON(qwenURL)
+        XCTAssertEqual(qwenRoot["preserve"] as? Bool, true)
+        let qwenHooks = try XCTUnwrap(qwenRoot["hooks"] as? [String: Any])
+        for event in qwenExpectedEvents {
+            let managed = managedEntries(qwenHooks, event: event)
+            XCTAssertEqual(managed.count, 1, "qwenCode \(event)")
+            XCTAssertTrue(managed.flatMap { commands(in: $0) }.contains {
+                $0.contains("--agent qwenCode")
+                    && $0.contains("--port 47321")
+                    && $0.contains("--event \(event)")
+                    && !$0.contains("SEREIN_HOOK_PORT=")
+            }, "qwenCode \(event)")
         }
+        try HookInstaller.uninstall(target: .qwenCode, homeDirectory: qwenHome)
+        let qwenAfter = try readJSON(qwenURL)
+        XCTAssertEqual(qwenAfter["preserve"] as? Bool, true)
+        XCTAssertNil(qwenAfter["hooks"])
+        XCTAssertFalse(HookInstaller.status(for: .qwenCode, homeDirectory: qwenHome).installed)
+
+        // Droid installs a top-level event map in ~/.factory/hooks.json (no hooks wrapper).
+        let droidHome = try makeTempHome()
+        let droidURL = droidHome.appendingPathComponent(".factory/hooks.json")
+        try write(
+            #"{"preserve":true,"PreToolUse":[{"hooks":[{"type":"command","command":"/bin/true"}]}]}"#,
+            to: droidURL
+        )
+
+        try HookInstaller.install(target: .droid, homeDirectory: droidHome, pluginSourceDirectory: pluginSource)
+        XCTAssertTrue(HookInstaller.status(for: .droid, homeDirectory: droidHome).installed)
+
+        let droidExpectedEvents = [
+            "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"
+        ]
+        let droidRoot = try readJSON(droidURL)
+        XCTAssertEqual(droidRoot["preserve"] as? Bool, true)
+        XCTAssertNil(droidRoot["hooks"], "Droid hooks.json must not have an outer hooks wrapper")
+        for event in droidExpectedEvents {
+            let managed = managedEntries(droidRoot, event: event)
+            XCTAssertEqual(managed.count, 1, "droid \(event)")
+            XCTAssertTrue(managed.flatMap { commands(in: $0) }.contains {
+                $0.contains("--agent droid")
+                    && $0.contains("--port 47321")
+                    && $0.contains("--event \(event)")
+                    && !$0.contains("SEREIN_HOOK_PORT=")
+            }, "droid \(event)")
+        }
+        XCTAssertEqual(entries(droidRoot, event: "PreToolUse").count, 2)
+        XCTAssertTrue(entries(droidRoot, event: "PreToolUse")
+            .flatMap { commands(in: $0) }
+            .contains { $0.contains("/bin/true") })
+
+        try HookInstaller.uninstall(target: .droid, homeDirectory: droidHome)
+        let droidAfter = try readJSON(droidURL)
+        XCTAssertEqual(droidAfter["preserve"] as? Bool, true)
+        XCTAssertEqual(entries(droidAfter, event: "PreToolUse").count, 1)
+        XCTAssertTrue(entries(droidAfter, event: "PreToolUse")
+            .flatMap { commands(in: $0) }
+            .contains { $0.contains("/bin/true") })
+        for event in droidExpectedEvents where event != "PreToolUse" {
+            XCTAssertNil(droidAfter[event], "droid \(event) should be cleaned up")
+        }
+        XCTAssertFalse(HookInstaller.status(for: .droid, homeDirectory: droidHome).installed)
+    }
+
+    func testDroidUninstallCleansLegacySettingsFile() throws {
+        let home = try makeTempHome()
+        let legacyURL = home.appendingPathComponent(".factory/settings.json")
+        try write("""
+        {
+          "preserve": true,
+          "hooks": {
+            "PreToolUse": [
+              { "hooks": [ { "type": "command", "command": "/usr/bin/python3 ~/.config/serein-bar/report_status.py --agent droid --event PreToolUse" } ] }
+            ]
+          }
+        }
+        """, to: legacyURL)
+
+        try HookInstaller.install(target: .droid, homeDirectory: home, pluginSourceDirectory: pluginSource)
+        XCTAssertTrue(fileManager.fileExists(atPath: home.appendingPathComponent(".factory/hooks.json").path))
+
+        try HookInstaller.uninstall(target: .droid, homeDirectory: home)
+        let legacy = try readJSON(legacyURL)
+        XCTAssertEqual(legacy["preserve"] as? Bool, true)
+        XCTAssertNil(legacy["hooks"])
+        XCTAssertFalse(HookInstaller.status(for: .droid, homeDirectory: home).installed)
     }
 
     // MARK: - AppState integration
@@ -1009,9 +1233,10 @@ final class HookInstallerTests: XCTestCase {
 
         state.installHook(for: .codex)
         XCTAssertTrue(state.hookStatuses[.codex]?.installed ?? false)
+        XCTAssertTrue(state.hookStatuses[.codex]?.needsTrust ?? false)
         XCTAssertFalse(state.hookActionIsError)
         XCTAssertTrue(state.hookActionMessage?.contains("Codex") ?? false)
-        XCTAssertTrue(state.hookActionMessage?.contains("确认信任") ?? false)
+        XCTAssertTrue(state.hookActionMessage?.contains("终端授权") ?? false)
 
         state.uninstallHook(for: .claudeCode)
         XCTAssertFalse(state.hookStatuses[.claudeCode]?.installed ?? true)
@@ -1037,5 +1262,184 @@ final class HookInstallerTests: XCTestCase {
 
         state.refreshHookStatuses()
         XCTAssertEqual(state.hookStatuses.count, HookTarget.allCases.count)
+    }
+
+    func testCodexHooksNeedTrustDetectsUntrustedAndTrustedStatesWithExistingRexHook() throws {
+        let home = try makeTempHome()
+        let hooksURL = home.appendingPathComponent(".codex/hooks.json")
+        let configTOMLURL = home.appendingPathComponent(".codex/config.toml")
+
+        // Pre-populate Rex's SessionStart hook at index 0, plus trust ONLY for Rex's hook.
+        let rexHooks = """
+        {
+          "hooks": {
+            "SessionStart": [
+              {
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "/bin/sh -c 'rex __internal session-start --agent codex'"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+        """
+        try write(rexHooks, to: hooksURL)
+        let partialTOML = """
+        model = "gpt-6.3-astra"
+
+        [hooks.state."\(hooksURL.path):session_start:0:0"]
+        trusted_hash = "sha256:949317e59d8c6275facf9417b49e49705f3a5045eeb54b51c2fc4c837bbbfae2"
+        """
+        try write(partialTOML, to: configTOMLURL)
+
+        try HookInstaller.install(target: .codex, homeDirectory: home, pluginSourceDirectory: pluginSource)
+        let untrustedStatus = HookInstaller.status(for: .codex, homeDirectory: home)
+        XCTAssertTrue(untrustedStatus.installed)
+        XCTAssertTrue(untrustedStatus.needsTrust)
+        XCTAssertEqual(untrustedStatus.warningLabel, "待信任")
+        XCTAssertEqual(untrustedStatus.warningDetail, "Codex Hook 尚未在终端完成首次信任授权")
+
+        // Now simulate Codex recording trusted_hash for all 5 SereinBar hook entries
+        // (note SessionStart is at entry index 1 because Rex occupies index 0!).
+        let fullTOML = """
+        model = "gpt-6.3-astra"
+
+        [hooks.state."\(hooksURL.path):session_start:0:0"]
+        trusted_hash = "sha256:949317e59d8c6275facf9417b49e49705f3a5045eeb54b51c2fc4c837bbbfae2"
+
+        [hooks.state."\(hooksURL.path):session_start:1:0"]
+        trusted_hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+        [hooks.state."\(hooksURL.path):user_prompt_submit:0:0"]
+        trusted_hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+        [hooks.state."\(hooksURL.path):pre_tool_use:0:0"]
+        trusted_hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+
+        [hooks.state."\(hooksURL.path):post_tool_use:0:0"]
+        trusted_hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+
+        [hooks.state."\(hooksURL.path):stop:0:0"]
+        trusted_hash = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+        """
+        try write(fullTOML, to: configTOMLURL)
+
+        let trustedStatus = HookInstaller.status(for: .codex, homeDirectory: home)
+        XCTAssertTrue(trustedStatus.installed)
+        XCTAssertFalse(trustedStatus.needsTrust)
+        XCTAssertNil(trustedStatus.warningLabel)
+        XCTAssertNil(trustedStatus.warningDetail)
+
+        let scriptURL = try HookInstaller.prepareCodexTrustCommandScript(in: home)
+        XCTAssertEqual(scriptURL.pathExtension, "command")
+        let attrs = try fileManager.attributesOfItem(atPath: scriptURL.path)
+        XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o755)
+        let scriptText = try String(contentsOf: scriptURL, encoding: .utf8)
+        XCTAssertTrue(scriptText.contains("codex"))
+    }
+
+    func testDisableAllHooksWarningsForClaudeAndQwen() throws {
+        let warningCases: [(HookTarget, String, String)] = [
+            (HookTarget.claudeCode, ".claude/settings.json", "~/.claude/settings.json 中 disableAllHooks 为 true"),
+            (HookTarget.qwenCode, ".qwen/settings.json", "~/.qwen/settings.json 中 disableAllHooks 为 true")
+        ]
+        for (target, relativePath, detail) in warningCases {
+            let home = try makeTempHome()
+            try write(#"{"disableAllHooks": true}"#, to: home.appendingPathComponent(relativePath))
+            try HookInstaller.install(target: target, homeDirectory: home, pluginSourceDirectory: pluginSource)
+
+            let status = HookInstaller.status(for: target, homeDirectory: home)
+            XCTAssertTrue(status.installed, "\(target)")
+            XCTAssertFalse(status.needsTrust, "\(target)")
+            XCTAssertEqual(status.warningLabel, "已禁用", "\(target)")
+            XCTAssertEqual(status.warningDetail, detail, "\(target)")
+        }
+    }
+
+    func testGeminiHooksConfigDisabledWarning() throws {
+        let home = try makeTempHome()
+        let settingsURL = home.appendingPathComponent(".gemini/settings.json")
+        try write(#"{"theme":"GitHub","hooksConfig":{"enabled":false,"keep":true}}"#, to: settingsURL)
+
+        try HookInstaller.install(target: .geminiCLI, homeDirectory: home, pluginSourceDirectory: pluginSource)
+        // Install turns hooksConfig.enabled on while preserving other keys.
+        var root = try readJSON(settingsURL)
+        var hooksConfig = try XCTUnwrap(root["hooksConfig"] as? [String: Any])
+        XCTAssertEqual(hooksConfig["enabled"] as? Bool, true)
+        XCTAssertEqual(hooksConfig["keep"] as? Bool, true)
+        XCTAssertNil(HookInstaller.status(for: .geminiCLI, homeDirectory: home).warningLabel)
+
+        // Simulate the user later turning hooks off.
+        hooksConfig["enabled"] = false
+        root["hooksConfig"] = hooksConfig
+        try JSONSerialization.data(withJSONObject: root, options: []).write(to: settingsURL)
+
+        let status = HookInstaller.status(for: .geminiCLI, homeDirectory: home)
+        XCTAssertTrue(status.installed)
+        XCTAssertEqual(status.warningLabel, "已禁用")
+        XCTAssertEqual(status.warningDetail, "~/.gemini/settings.json 中 hooksConfig.enabled 为 false")
+    }
+
+    func testCodexFeaturesDisabledWarning() throws {
+        for key in ["hooks", "codex_hooks"] {
+            let home = try makeTempHome()
+            let configURL = home.appendingPathComponent(".codex/config.toml")
+            try write("[features]\n\(key) = false\n", to: configURL)
+
+            try HookInstaller.install(target: .codex, homeDirectory: home, pluginSourceDirectory: pluginSource)
+            let status = HookInstaller.status(for: .codex, homeDirectory: home)
+            XCTAssertTrue(status.installed, key)
+            XCTAssertFalse(status.needsTrust, key)
+            XCTAssertEqual(status.warningLabel, "已禁用", key)
+            XCTAssertEqual(status.warningDetail, "~/.codex/config.toml 中已关闭 hooks 功能", key)
+        }
+    }
+
+    func testCodexStaleTrustAfterHooksRewriteRequiresReapproval() throws {
+        let home = try makeTempHome()
+        let hooksURL = home.appendingPathComponent(".codex/hooks.json")
+        let configURL = home.appendingPathComponent(".codex/config.toml")
+
+        try HookInstaller.install(target: .codex, homeDirectory: home, pluginSourceDirectory: pluginSource)
+        let fullTOML = """
+        [hooks.state."\(hooksURL.path):session_start:0:0"]
+        trusted_hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+        [hooks.state."\(hooksURL.path):user_prompt_submit:0:0"]
+        trusted_hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+        [hooks.state."\(hooksURL.path):pre_tool_use:0:0"]
+        trusted_hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+
+        [hooks.state."\(hooksURL.path):post_tool_use:0:0"]
+        trusted_hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+
+        [hooks.state."\(hooksURL.path):stop:0:0"]
+        trusted_hash = "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+        """
+        try write(fullTOML, to: configURL)
+
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        try fileManager.setAttributes([.modificationDate: base], ofItemAtPath: configURL.path)
+        try fileManager.setAttributes(
+            [.modificationDate: base.addingTimeInterval(10)],
+            ofItemAtPath: hooksURL.path
+        )
+        let stale = HookInstaller.status(for: .codex, homeDirectory: home)
+        XCTAssertTrue(stale.needsTrust)
+        XCTAssertEqual(stale.warningLabel, "待信任")
+        XCTAssertEqual(stale.warningDetail, "Codex Hook 尚未在终端完成首次信任授权")
+
+        // Within the 2s grace window, stored trust hashes still count as fresh.
+        try fileManager.setAttributes(
+            [.modificationDate: base.addingTimeInterval(1)],
+            ofItemAtPath: hooksURL.path
+        )
+        let fresh = HookInstaller.status(for: .codex, homeDirectory: home)
+        XCTAssertFalse(fresh.needsTrust)
+        XCTAssertNil(fresh.warningLabel)
     }
 }

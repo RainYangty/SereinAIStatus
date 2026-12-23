@@ -207,7 +207,11 @@ public final class AppState: ObservableObject {
             case .claudeCode:
                 message = "已导入 Claude Code Hook，请重启会话生效"
             case .codex:
-                message = "已导入 Codex Hook（首次启动 Codex 时请确认信任）"
+                if hookStatuses[.codex]?.needsTrust == true {
+                    message = "已导入 Codex Hook，请点击“终端授权”完成首次信任（桌面端需重启）"
+                } else {
+                    message = "已导入 Codex Hook"
+                }
             case .opencode:
                 message = "已导入 OpenCode 插件，请重启 OpenCode 生效"
             case .geminiCLI:
@@ -266,6 +270,21 @@ public final class AppState: ObservableObject {
         }
     }
 
+    /// Opens an interactive Terminal window running `codex` so the user can approve
+    /// Codex 0.177+'s one-time hook trust prompt.
+    public func launchCodexTrustInTerminal() {
+        do {
+            let scriptURL = try HookInstaller.prepareCodexTrustCommandScript()
+            if NSWorkspace.shared.open(scriptURL) {
+                setHookActionMessage("已打开终端，请在 Codex 中确认信任 Hook（桌面端授权后需重启）", isError: false)
+            } else {
+                setHookActionMessage("无法启动终端程序，请手动在终端运行 codex 完成信任", isError: true)
+            }
+        } catch {
+            setHookActionMessage("准备终端授权脚本失败：\(error.localizedDescription)", isError: true)
+        }
+    }
+
     private func setHookActionMessage(_ message: String, isError: Bool) {
         hookMessageClearTask?.cancel()
         hookActionIsError = isError
@@ -291,6 +310,7 @@ public final class AppState: ObservableObject {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
+                    self?.refreshHookStatuses()
                     await self?.syncNotificationPermission()
                 }
             }
